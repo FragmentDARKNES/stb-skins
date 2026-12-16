@@ -1,0 +1,9 @@
+{
+  "skins": {
+    "default": {
+      "url": "https://fragmentdarknes.github.io/stb-skins/ol1ve_kill.png",
+      "metadata": {"model": "default"}
+    }
+  },
+  "cape": {}
+}
