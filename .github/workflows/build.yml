@@ -1,0 +1,36 @@
+name: Build STB Launcher EXE
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'launcher.py'
+      - '.github/workflows/build.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install packages
+        run: pip install customtkinter minecraft-launcher-lib Pillow requests pyinstaller
+
+      - name: Build EXE
+        run: pyinstaller --onefile --noconsole --add-data "logo.png;." --collect-all customtkinter --collect-all minecraft_launcher_lib --name SantaBarbara_STB launcher.py
+
+      - name: Save EXE to repo
+        run: |
+          Copy-Item dist\SantaBarbara_STB.exe SantaBarbara_STB.exe
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add SantaBarbara_STB.exe
+          git commit -m "Build SantaBarbara_STB.exe"
+          git push
