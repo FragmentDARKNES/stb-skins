@@ -6,7 +6,6 @@ import requests
 TARGETS = ["1.19.4", "1.21.11"]
 
 def resolve_versions(target_ver):
-    # Если 1.21.11 ещё нет в Fabric Meta, берём ближайшую 1.21.x для сборки
     build_ver = target_ver
     yarn_list = requests.get(f"https://meta.fabricmc.net/v2/versions/yarn/{build_ver}", timeout=20).json()
     if not yarn_list:
@@ -19,7 +18,6 @@ def resolve_versions(target_ver):
         raise RuntimeError(f"Не найдены Yarn-маппинги для {target_ver}")
 
     yarn_ver = yarn_list[0]["version"]
-
     loaders = requests.get("https://meta.fabricmc.net/v2/versions/loader", timeout=20).json()
     loader_ver = loaders[0]["version"]
 
@@ -31,15 +29,12 @@ def resolve_versions(target_ver):
     if not modrinth:
         raise RuntimeError(f"Не найден Fabric API для {build_ver}")
     api_ver = modrinth[0]["version_number"]
-
     return build_ver, yarn_ver, loader_ver, api_ver
 
 for target in TARGETS:
     build_ver, yarn_ver, loader_ver, api_ver = resolve_versions(target)
     jver = "17" if target.startswith("1.19") else "21"
     mc_dep = f"~{build_ver}" if target.startswith("1.19") else ">=1.21"
-
-    print(f"[STB] Building {target} (base {build_ver}, yarn {yarn_ver}, loader {loader_ver}, api {api_ver})")
 
     root = pathlib.Path(f"mod_{target}")
     src = root / "src/main/java/ru/stb/client"
@@ -58,33 +53,29 @@ rootProject.name = 'stb-client-{target}'
 
     (root / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx2G\n", encoding="utf-8")
 
-    build_gradle = f"""plugins {{
+    (root / "build.gradle").write_text(f"""plugins {{
     id 'fabric-loom' version '1.7-SNAPSHOT'
     id 'maven-publish'
 }}
 version = '1.0.0-{target}'
 group = 'ru.stb'
 base {{ archivesName = 'stb-client-{target}' }}
-
 repositories {{
     mavenCentral()
     maven {{ url = 'https://maven.fabricmc.net/' }}
 }}
-
 dependencies {{
     minecraft "com.mojang:minecraft:{build_ver}"
     mappings "net.fabricmc:yarn:{yarn_ver}:v2"
     modImplementation "net.fabricmc:fabric-loader:{loader_ver}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:{api_ver}"
 }}
-
 java {{
     withSourcesJar()
     sourceCompatibility = JavaVersion.VERSION_{jver}
     targetCompatibility = JavaVersion.VERSION_{jver}
 }}
-"""
-    (root / "build.gradle").write_text(build_gradle, encoding="utf-8")
+""", encoding="utf-8")
 
     (res / "fabric.mod.json").write_text(f"""{{
   "schemaVersion": 1,
