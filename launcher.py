@@ -295,10 +295,10 @@ class App(ctk.CTk):
                     shutil.copy(self.pulse_jar, mdir / os.path.basename(self.pulse_jar))
                 try: dl_mod("fabric-api", ver, mdir)
                 except Exception: pass
-            if self.skin_on.get() and mode != "april":
-    self.set_st("Настраиваю скины STB...")
-    self.set_bar(0.75)
-    install_skins()
+             if self.skin_on.get() and mode != "april":
+            self.set_st("Настраиваю скины STB...")
+            self.set_bar(0.75)
+            install_skins()
             opt = minecraft_launcher_lib.utils.generate_test_options()
             opt.update({
                 "username": nick,
