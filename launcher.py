@@ -1,453 +1,298 @@
-import hashlib
-import json
-import math
-import os
-import random
-import shutil
-import subprocess
-import sys
-import threading
-import time
-import uuid
+import hashlib, json, math, os, random, shutil, subprocess, sys, threading, uuid
 from pathlib import Path
 from tkinter import filedialog, messagebox
 import tkinter as tk
-
 import customtkinter as ctk
 import minecraft_launcher_lib
 import requests
-from PIL import Image, ImageDraw, ImageTk
+from PIL import Image, ImageTk
 
 ctk.set_appearance_mode("dark")
-ctk.set_default_color_theme("green")
-
-BASE_DIR = Path(sys._MEIPASS) if hasattr(sys, "_MEIPASS") else Path(__file__).parent
-EXE_DIR = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).parent
-
+BASE = Path(sys._MEIPASS) if hasattr(sys, "_MEIPASS") else Path(__file__).parent
 MC_DIR = minecraft_launcher_lib.utils.get_minecraft_directory()
-LOGO_PATH = BASE_DIR / "logo.png"
-AUTHLIB_JAR = EXE_DIR / "authlib-injector.jar"
+LOGO = BASE / "logo.png"
+SKIN_URL = "https://fragmentdarknes.github.io/stb-skins/"
+OPT_MODS = ["sodium", "lithium", "ferrite-core", "immediatelyfast", "fabric-api"]
+APRIL = ["25w14craftmine", "24w14potato", "23w13a_or_b", "22w13oneBlockAtATime", "20w14∞", "2.0"]
 
-STB_SKIN_ROOT = "https://fragmentdarknes.github.io/stb-skins/"
-DEFAULT_NICK = "ol1ve_kill"
-
-APRIL_FOOLS = [
-    ("25w14craftmine", "Craftmine Update — создание собственных шахт"),
-    ("24w14potato", "Poisonous Potato — картофельное измерение и 100+ предметов"),
-    ("23w13a_or_b", "The Vote Update — голосование за правила мира"),
-    ("22w13oneBlockAtATime", "One Block at a Time — один блок в руке"),
-    ("20w14∞", "Ultimate Content — бесконечные измерения"),
-    ("3D Shareware v1.34", "3D Minecraft — шуточная версия 2019 года"),
-    ("2.0", "Minecraft 2.0 — классика 2013 года (нужна Java 8)"),
-]
-
-OPTIMIZE_MODS = ["sodium", "lithium", "ferrite-core", "immediatelyfast", "fabric-api"]
-
-
-def offline_uuid(username: str) -> str:
-    data = f"OfflinePlayer:{username}".encode("utf-8")
-    h = bytearray(hashlib.md5(data).digest())
+def offline_uuid(name):
+    h = bytearray(hashlib.md5(f"OfflinePlayer:{name}".encode()).digest())
     h[6] = (h[6] & 0x0F) | 0x30
     h[8] = (h[8] & 0x3F) | 0x80
     return str(uuid.UUID(bytes=bytes(h)))
 
+def dl_mod(slug, ver, mods_dir, cb=None):
+    r = requests.get(f"https://api.modrinth.com/v2/project/{slug}/version",
+                     params={"loaders": '["fabric"]', "game_versions": f'["{ver}"]'}, timeout=15).json()
+    if not r: raise RuntimeError(f"Нет мода {slug} для {ver}")
+    f = r[0]["files"][0]
+    dst = mods_dir / f["filename"]
+    if not dst.exists():
+        if cb: cb(f"Качаю {f['filename']}...")
+        dst.write_bytes(requests.get(f["url"], timeout=40).content)
+    return dst
 
-def resample_nearest():
-    return getattr(Image, "Resampling", Image).NEAREST
+def dl_meteor(mods_dir):
+    r = requests.get("https://api.github.com/repos/MeteorDevelopment/meteor-client/releases/latest", timeout=15).json()
+    jar = next((a for a in r.get("assets", []) if a["name"].endswith(".jar")), None)
+    if not jar: raise RuntimeError("Meteor JAR не найден")
+    dst = mods_dir / jar["name"]
+    if not dst.exists(): dst.write_bytes(requests.get(jar["browser_download_url"], timeout=40).content)
+    return dst
 
-
-def download_file_with_progress(url: str, dest: Path, status_cb=None):
-    r = requests.get(url, stream=True, timeout=60)
-    r.raise_for_status()
-    total = int(r.headers.get("content-length", 0))
-    done = 0
-    tmp = dest.with_suffix(dest.suffix + ".part")
-    with open(tmp, "wb") as f:
-        for chunk in r.iter_content(8192):
-            if not chunk:
-                continue
-            f.write(chunk)
-            done += len(chunk)
-            if status_cb and total:
-                status_cb(int(done * 100 / total))
-    tmp.replace(dest)
-    return dest
-
-
-def download_modrinth_mod(slug: str, mc_version: str, mods_dir: Path, status_cb=None):
-    url = f"https://api.modrinth.com/v2/project/{slug}/version"
-    params = {"loaders": '["fabric"]', "game_versions": f'["{mc_version}"]'}
-    r = requests.get(url, params=params, timeout=15)
-    r.raise_for_status()
-    versions = r.json()
-    if not versions:
-        raise RuntimeError(f"Нет версии мода {slug} для {mc_version}")
-    file_info = versions[0]["files"][0]
-    dest = mods_dir / file_info["filename"]
-    if not dest.exists():
-        if status_cb:
-            status_cb(f"Качаю {file_info['filename']}...")
-        download_file_with_progress(file_info["url"], dest)
-    return dest
-
-
-def download_meteor(mods_dir: Path, status_cb=None):
-    r = requests.get(
-        "https://api.github.com/repos/MeteorDevelopment/meteor-client/releases/latest",
-        timeout=15
-    )
-    r.raise_for_status()
-    assets = r.json().get("assets", [])
-    jar = next((a for a in assets if a["name"].endswith(".jar")), None)
-    if not jar:
-        raise RuntimeError("Не найден JAR Meteor Client")
-    dest = mods_dir / jar["name"]
-    if not dest.exists():
-        if status_cb:
-            status_cb(f"Качаю {jar['name']}...")
-        download_file_with_progress(jar["browser_download_url"], dest)
-    return dest
-
-
-def install_stb_skin_support():
-    mods_dir = Path(MC_DIR) / "mods"
-    csl_dir = Path(MC_DIR) / "CustomSkinLoader"
-    mods_dir.mkdir(exist_ok=True)
-    csl_dir.mkdir(exist_ok=True)
-
-    dest_jar = mods_dir / "CustomSkinLoader_Universal.jar"
-    if not dest_jar.exists():
+def install_skins():
+    mods, csl = Path(MC_DIR) / "mods", Path(MC_DIR) / "CustomSkinLoader"
+    mods.mkdir(exist_ok=True); csl.mkdir(exist_ok=True)
+    jar = mods / "CustomSkinLoader_Universal.jar"
+    if not jar.exists():
         try:
-            r = requests.get(
-                "https://api.github.com/repos/xfl03/CustomSkinLoader/releases/latest",
-                timeout=15
-            )
-            assets = r.json().get("assets", [])
-            jar = next(
-                (a for a in assets if "Universal" in a["name"] and a["name"].endswith(".jar")),
-                None
-            ) or next((a for a in assets if a["name"].endswith(".jar")), None)
-            if jar:
-                download_file_with_progress(jar["browser_download_url"], dest_jar)
-        except Exception:
-            pass
+            r = requests.get("https://api.github.com/repos/xfl03/CustomSkinLoader/releases/latest", timeout=15).json()
+            a = next((x for x in r.get("assets", []) if x["name"].endswith(".jar")), None)
+            if a: jar.write_bytes(requests.get(a["browser_download_url"], timeout=40).content)
+        except Exception: pass
+    cfg = {"version": "14.10", "loadlist": [{"name": "STB", "type": "CustomSkinAPI", "root": SKIN_URL}], "enableCape": False}
+    (csl / "CustomSkinLoader.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
-    cfg = {
-        "version": "14.10",
-        "loadlist": [
-            {
-                "name": "SantaBarbaraSTB",
-                "type": "CustomSkinAPI",
-                "root": STB_SKIN_ROOT
-            }
-        ],
-        "enableCape": False,
-        "enableDynamicSkull": False
-    }
-    (csl_dir / "CustomSkinLoader.json").write_text(
-        json.dumps(cfg, indent=2), encoding="utf-8"
-    )
-
-
-class MatrixCanvas(tk.Canvas):
-    """Анимированная шапка с падающими зелёными частицами."""
-    def __init__(self, master, height=54, **kwargs):
-        super().__init__(master, height=height, bg="#040a06", highlightthickness=0, **kwargs)
-        self.cols = 70
-        self.drops = [random.randint(0, 15) for _ in range(self.cols)]
-        self.chars = [random.choice("01STB#*)!?") for _ in range(self.cols)]
-        self._running = True
-        self.after(80, self._tick)
-
-    def _tick(self):
-        if not self._running:
-            return
-        self.delete("all")
-        w = max(self.winfo_width(), 600)
-        h = max(self.winfo_height(), 54)
-        step_x = w / self.cols
-        for i in range(self.cols):
-            x = i * step_x
-            y = self.drops[i] * 14
-            alpha_col = "#2ecc71" if i % 3 == 0 else "#1e8449"
-            self.create_text(x, y, text=self.chars[i], fill=alpha_col, font=("Consolas", 11, "bold"))
-            self.drops[i] += 1
-            if y > h + 10:
-                self.drops[i] = random.randint(-5, 0)
-                self.chars[i] = random.choice("01STB#*)!?")
-        self.after(90, self._tick)
-
-
-class SantaBarbaraLauncher(ctk.CTk):
+class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("SANTA BARBARA #STB")
-        self.geometry("940x640")
-        self.minsize(900, 620)
+        self.geometry("900x600")
         self.configure(fg_color="#050806")
         self.resizable(False, False)
-
-        self._icon_img = None
-        if LOGO_PATH.exists():
+        self.phase = 0; self.scan_y = 0; self.pulse_jar = None
+        if LOGO.exists():
             try:
-                self._icon_img = ImageTk.PhotoImage(Image.open(LOGO_PATH).resize((64, 64)))
-                self.iconphoto(True, self._icon_img)
-            except Exception:
-                pass
+                self._ic = ImageTk.PhotoImage(Image.open(LOGO).resize((64, 64)))
+                self.iconphoto(True, self._ic)
+            except Exception: pass
 
-        self.pulse_phase = 0.0
-        self.scan_y = 0
-        self.particles = [{"x": random.randint(10, 140), "y": random.randint(10, 200), "v": random.uniform(0.4, 1.2)} for _ in range(12)]
-        self.pulse_path = None
+        self.side = ctk.CTkFrame(self, width=220, fg_color="#080e0a", corner_radius=0)
+        self.side.pack(side="left", fill="y"); self.side.pack_propagate(False)
 
-        self.installed_versions_list = []
-        self.releases_cache = []
-        self.all_version_ids = []
+        hdr = ctk.CTkFrame(self.side, fg_color="transparent"); hdr.pack(pady=14, padx=12, fill="x")
+        if LOGO.exists():
+            im = Image.open(LOGO).resize((60, 60))
+            self.limg = ctk.CTkImage(light_image=im, dark_image=im, size=(60, 60))
+            ctk.CTkLabel(hdr, image=self.limg, text="").pack(side="left", padx=(0, 10))
+        ctk.CTkLabel(hdr, text="SANTA\nBARBARA #STB", font=ctk.CTkFont(family="Consolas", size=14, weight="bold"), text_color="#2ecc71", justify="left").pack(side="left")
 
-        self._load_versions_data()
-        self._build_layout()
-        self._show_section("launch")
-        self._animate_loop()
+        box = ctk.CTkFrame(self.side, fg_color="#0c140e", border_color="#184d2c", border_width=1)
+        box.pack(padx=10, pady=6, fill="x")
+        ctk.CTkLabel(box, text="НИК:", text_color="#6b8f77").pack(anchor="w", padx=8, pady=(6, 0))
+        self.nick = ctk.CTkEntry(box, fg_color="#050a06", border_color="#1e8449"); self.nick.insert(0, "ol1ve_kill"); self.nick.pack(padx=8, pady=4, fill="x")
+        ctk.CTkLabel(box, text="ОЗУ (ГБ):", text_color="#6b8f77").pack(anchor="w", padx=8)
+        self.ram = ctk.CTkComboBox(box, values=["2", "4", "6", "8"], fg_color="#050a06", border_color="#1e8449"); self.ram.set("4"); self.ram.pack(padx=8, pady=(2, 8), fill="x")
 
-    def _load_versions_data(self):
-        try:
-            data = minecraft_launcher_lib.utils.get_version_list()
-            self.all_version_ids = [v["id"] for v in data]
-            self.releases_cache = [v["id"] for v in data if v["type"] == "release"][:50]
-        except Exception:
-            self.releases_cache = ["1.21.1", "1.20.1", "1.19.2", "1.16.5"]
+        self.skin_on = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(self.side, text="Скины STB", variable=self.skin_on, text_color="#9ed4ad").pack(padx=14, pady=6, anchor="w")
 
-    def _build_layout(self):
-        # Боковая панель
-        self.sidebar = ctk.CTkFrame(self, width=230, fg_color="#080e0a", corner_radius=0)
-        self.sidebar.pack(side="left", fill="y")
-        self.sidebar.pack_propagate(False)
+        self.nav = {}
+        for k, t in [("main", "▶ ГЛАВНАЯ"), ("clients", "⚡ КЛИЕНТЫ"), ("mods", "📦 МОДЫ"), ("files", "📁 ФАЙЛЫ"), ("april", "☠ 1 АПРЕЛЯ")]:
+            b = ctk.CTkButton(self.side, text=t, anchor="w", height=38, fg_color="transparent", hover_color="#102417", text_color="#b8d8c2", command=lambda x=k: self.go(x))
+            b.pack(padx=10, pady=3, fill="x"); self.nav[k] = b
 
-        # Логотип
-        logo_block = ctk.CTkFrame(self.sidebar, fg_color="transparent")
-        logo_block.pack(pady=(18, 10), padx=14, fill="x")
-        if LOGO_PATH.exists():
-            try:
-                pil_logo = Image.open(LOGO_PATH).resize((64, 64))
-                self.logo_ctk = ctk.CTkImage(light_image=pil_logo, dark_image=pil_logo, size=(64, 64))
-                ctk.CTkLabel(logo_block, image=self.logo_ctk, text="").pack(side="left", padx=(0, 10))
-            except Exception:
-                pass
-        tbox = ctk.CTkFrame(logo_block, fg_color="transparent")
-        tbox.pack(side="left", fill="x")
-        ctk.CTkLabel(tbox, text="SANTA\nBARBARA", font=ctk.CTkFont(family="Consolas", size=16, weight="bold"), text_color="#2ecc71", justify="left").pack(anchor="w")
-        ctk.CTkLabel(tbox, text="#STB", font=ctk.CTkFont(family="Consolas", size=12, weight="bold"), text_color="#76ff03").pack(anchor="w")
+        self.right = ctk.CTkFrame(self, fg_color="transparent"); self.right.pack(side="left", fill="both", expand=True)
+        self.top_cv = tk.Canvas(self.right, height=44, bg="#040a06", highlightthickness=0); self.top_cv.pack(fill="x")
+        self.title_lbl = ctk.CTkLabel(self.right, text="ГЛАВНАЯ", font=ctk.CTkFont(family="Consolas", size=14, weight="bold"), text_color="#2ecc71")
+        self.title_lbl.pack(anchor="w", padx=16, pady=6)
 
-        # Ник и память
-        user_card = ctk.CTkFrame(self.sidebar, fg_color="#0c140e", border_color="#184d2c", border_width=1, corner_radius=10)
-        user_card.pack(padx=12, pady=8, fill="x")
-        ctk.CTkLabel(user_card, text="ИГРОК", font=ctk.CTkFont(size=10, weight="bold"), text_color="#6b8f77").pack(anchor="w", padx=10, pady=(8, 0))
-        self.user_entry = ctk.CTkEntry(user_card, height=32, fg_color="#050a06", border_color="#1e8449")
-        self.user_entry.insert(0, DEFAULT_NICK)
-        self.user_entry.pack(padx=10, pady=(4, 6), fill="x")
-
-        ctk.CTkLabel(user_card, text="ОЗУ ДЛЯ ИГРЫ (ГБ)", font=ctk.CTkFont(size=10, weight="bold"), text_color="#6b8f77").pack(anchor="w", padx=10)
-        self.ram_combo = ctk.CTkComboBox(user_card, values=["2", "4", "6", "8", "12"], height=30, fg_color="#050a06", border_color="#1e8449")
-        self.ram_combo.set("4")
-        self.ram_combo.pack(padx=10, pady=(4, 10), fill="x")
-
-        # Навигация
-        ctk.CTkLabel(self.sidebar, text="НАВИГАЦИЯ", font=ctk.CTkFont(size=10, weight="bold"), text_color="#4c6b56").pack(anchor="w", padx=18, pady=(8, 4))
-
-        self.nav_buttons = {}
-        nav_items = [
-            ("launch", "▶  ГЛАВНАЯ / ЗАПУСК"),
-            ("clients", "⚡  КЛИЕНТЫ"),
-            ("mods", "📦  МОДЫ (MODRINTH)"),
-            ("files", "📁  ФАЙЛЫ И ВЕРСИИ"),
-            ("april", "☠  ПЕРВОАПРЕЛЬСКИЕ"),
-        ]
-        for key, label in nav_items:
-            btn = ctk.CTkButton(
-                self.sidebar, text=label, anchor="w", height=40, corner_radius=8,
-                fg_color="transparent", hover_color="#102417", text_color="#b8d8c2",
-                font=ctk.CTkFont(size=12, weight="bold"),
-                command=lambda k=key: self._show_section(k)
-            )
-            btn.pack(padx=12, pady=3, fill="x")
-            self.nav_buttons[key] = btn
-
-        # Чекбокс скинов внизу сайдбара
-        bottom_card = ctk.CTkFrame(self.sidebar, fg_color="#0c140e", border_color="#184d2c", border_width=1, corner_radius=10)
-        bottom_card.pack(side="bottom", padx=12, pady=12, fill="x")
-        self.skin_var = ctk.BooleanVar(value=True)
-        ctk.CTkCheckBox(
-            bottom_card, text="Скины STB (GitHub)", variable=self.skin_var,
-            checkbox_width=18, checkbox_height=18, text_color="#9ed4ad"
-        ).pack(padx=10, pady=10, anchor="w")
-
-        # Правая часть
-        self.right = ctk.CTkFrame(self, fg_color="#050806", corner_radius=0)
-        self.right.pack(side="left", fill="both", expand=True)
-
-        # Анимированная шапка
-        self.matrix = MatrixCanvas(self.right, height=54)
-        self.matrix.pack(fill="x")
-
-        self.header_bar = ctk.CTkFrame(self.right, height=40, fg_color="#08100a", corner_radius=0)
-        self.header_bar.pack(fill="x")
-        self.section_title = ctk.CTkLabel(
-            self.header_bar, text="ГЛАВНАЯ", font=ctk.CTkFont(family="Consolas", size=14, weight="bold"), text_color="#2ecc71"
-        )
-        self.section_title.pack(side="left", padx=18, pady=8)
-        self.skin_status_lbl = ctk.CTkLabel(
-            self.header_bar, text="● STB CATALOG ONLINE", font=ctk.CTkFont(family="Consolas", size=11), text_color="#76ff03"
-        )
-        self.skin_status_lbl.pack(side="right", padx=18)
-
-        # Контейнер страниц
-        self.content_area = ctk.CTkFrame(self.right, fg_color="transparent")
-        self.content_area.pack(fill="both", expand=True, padx=16, pady=12)
-
+        self.body = ctk.CTkFrame(self.right, fg_color="transparent"); self.body.pack(fill="both", expand=True, padx=14)
         self.pages = {}
-        self._build_launch_page()
-        self._build_clients_page()
-        self._build_mods_page()
-        self._build_files_page()
-        self._build_april_page()
+        self.build_main(); self.build_clients(); self.build_mods(); self.build_files(); self.build_april()
 
-        # Нижняя панель прогресса и статуса
-        self.footer = ctk.CTkFrame(self.right, height=76, fg_color="#07100a", corner_radius=0)
-        self.footer.pack(fill="x", side="bottom")
-        self.footer.pack_propagate(False)
+        foot = ctk.CTkFrame(self.right, height=74, fg_color="#07100a"); foot.pack(fill="x", side="bottom"); foot.pack_propagate(False)
+        lf = ctk.CTkFrame(foot, fg_color="transparent"); lf.pack(side="left", fill="both", expand=True, padx=14, pady=8)
+        self.status = ctk.CTkLabel(lf, text="Готов", font=ctk.CTkFont(family="Consolas", size=11), text_color="#9ed4ad"); self.status.pack(anchor="w")
+        self.bar = ctk.CTkProgressBar(lf, progress_color="#2ecc71", fg_color="#122418"); self.bar.pack(fill="x", pady=(8, 0)); self.bar.set(0)
+        self.go_btn = ctk.CTkButton(foot, text="🚀 ЗАПУСТИТЬ", width=190, height=46, fg_color="#145a32", border_color="#2ecc71", border_width=2, font=ctk.CTkFont(size=14, weight="bold"), command=self.launch)
+        self.go_btn.pack(side="right", padx=14, pady=14)
 
-        self.status_label = ctk.CTkLabel(
-            self.footer, text="Готов к запуску", font=ctk.CTkFont(family="Consolas", size=12), text_color="#9ed4ad"
-        )
-        self.status_label.pack(anchor="w", padx=18, pady=(8, 2))
+        self.go("main"); self.anim()
 
-        self.progress_bar = ctk.CTkProgressBar(self.footer, height=10, progress_color="#2ecc71", fg_color="#122418")
-        self.progress_bar.pack(fill="x", padx=18, pady=(2, 6))
-        self.progress_bar.set(0)
+    def build_main(self):
+        p = ctk.CTkFrame(self.body, fg_color="transparent"); self.pages["main"] = p
+        l = ctk.CTkFrame(p, fg_color="#0a120c", border_color="#184d2c", border_width=1); l.pack(side="left", fill="both", expand=True, padx=(0, 6))
+        ctk.CTkLabel(l, text="ПРЕВЬЮ СКИНА", text_color="#2ecc71", font=ctk.CTkFont(family="Consolas", weight="bold")).pack(pady=(10, 4))
+        self.sk_cv = tk.Canvas(l, width=170, height=210, bg="#040805", highlightthickness=1, highlightbackground="#1e8449"); self.sk_cv.pack(pady=4)
+        ctk.CTkButton(l, text="🔄 Обновить скин", height=28, fg_color="#102a18", command=self.load_skin).pack(pady=6)
 
-        # Главная кнопка запуска внизу
-        self.launch_btn = ctk.CTkButton(
-            self.footer, text="🚀  ЗАПУСТИТЬ MINECRAFT", height=0,
-            fg_color="#145a32", hover_color="#1e8449",
-            border_color="#2ecc71", border_width=2,
-            font=ctk.CTkFont(size=14, weight="bold"),
-            command=self.start_launch
-        )
-        # В footer не влезет всё сразу, поэтому кнопку вынесем поверх нижней зоны в главную страницу + закрепим в шапке?
-        # Лучше сделаем компактную панель: прогресс слева, кнопка запуска справа.
-        self.footer.pack_forget()
-        self.footer = ctk.CTkFrame(self.right, height=86, fg_color="#07100a", corner_radius=0)
-        self.footer.pack(fill="x", side="bottom")
-        self.footer.pack_propagate(False)
+        r = ctk.CTkFrame(p, fg_color="#0a120c", border_color="#184d2c", border_width=1); r.pack(side="left", fill="both", expand=True, padx=(6, 0))
+        ctk.CTkLabel(r, text="БЫСТРЫЙ ЗАПУСК (ПИРАТКА)", text_color="#2ecc71", font=ctk.CTkFont(family="Consolas", weight="bold")).pack(anchor="w", padx=14, pady=12)
+        ctk.CTkLabel(r, text="Версия Minecraft:").pack(anchor="w", padx=14)
+        vers = self.get_vers()
+        self.rel_combo = ctk.CTkComboBox(r, values=vers, fg_color="#050a06", border_color="#1e8449"); self.rel_combo.set(vers[0]); self.rel_combo.pack(padx=14, pady=6, fill="x")
+        self.opt_var = ctk.BooleanVar(value=True)
+        ctk.CTkCheckBox(r, text="Оптимизация (Fabric + Sodium/Lithium)", variable=self.opt_var, text_color="#9ed4ad").pack(anchor="w", padx=14, pady=8)
+        ctk.CTkLabel(r, text="Ник и память задаются слева.\nНажми «ЗАПУСТИТЬ» внизу справа.", text_color="#6b8f77", justify="left").pack(anchor="w", padx=14, pady=14)
+        self.load_skin()
 
-        left_f = ctk.CTkFrame(self.footer, fg_color="transparent")
-        left_f.pack(side="left", fill="both", expand=True, padx=(18, 10), pady=8)
-        self.status_label = ctk.CTkLabel(left_f, text="Готов к запуску", font=ctk.CTkFont(family="Consolas", size=12), text_color="#9ed4ad")
-        self.status_label.pack(anchor="w")
-        self.progress_bar = ctk.CTkProgressBar(left_f, height=10, progress_color="#2ecc71", fg_color="#122418")
-        self.progress_bar.pack(fill="x", pady=(8, 0))
-        self.progress_bar.set(0)
+    def build_clients(self):
+        p = ctk.CTkFrame(self.body, fg_color="#0a120c", border_color="#184d2c", border_width=1); self.pages["clients"] = p
+        ctk.CTkLabel(p, text="КЛИЕНТЫ И ОПТИМИЗАЦИЯ (FABRIC)", text_color="#2ecc71", font=ctk.CTkFont(family="Consolas", weight="bold")).pack(anchor="w", padx=14, pady=12)
+        self.cl_combo = ctk.CTkComboBox(p, values=["Pojavly Optimize (Sodium+)", "Meteor Client", "Pulse Visuals (JAR)"], fg_color="#050a06", border_color="#1e8449")
+        self.cl_combo.pack(padx=14, pady=6, fill="x")
+        vers = [v for v in self.get_vers() if v.startswith(("1.21", "1.20", "1.19"))] or self.get_vers()
+        self.cl_ver = ctk.CTkComboBox(p, values=vers, fg_color="#050a06", border_color="#1e8449"); self.cl_ver.set(vers[0]); self.cl_ver.pack(padx=14, pady=6, fill="x")
+        ctk.CTkButton(p, text="Выбрать JAR Pulse Visuals...", fg_color="#102a18", command=self.pick_jar).pack(padx=14, pady=8, anchor="w")
 
-        self.launch_btn = ctk.CTkButton(
-            self.footer, text="🚀  ЗАПУСТИТЬ", width=210, height=48,
-            fg_color="#145a32", hover_color="#1e8449",
-            border_color="#2ecc71", border_width=2,
-            font=ctk.CTkFont(size=15, weight="bold"),
-            command=self.start_launch
-        )
-        self.launch_btn.pack(side="right", padx=18, pady=16)
+    def build_mods(self):
+        p = ctk.CTkFrame(self.body, fg_color="transparent"); self.pages["mods"] = p
+        top = ctk.CTkFrame(p, fg_color="#0a120c", border_color="#184d2c", border_width=1); top.pack(fill="x", pady=(0, 8))
+        self.mq = ctk.CTkEntry(top, placeholder_text="Название мода (sodium, iris, create...)", fg_color="#050a06", border_color="#1e8449"); self.mq.pack(side="left", fill="x", expand=True, padx=10, pady=10)
+        self.mv = ctk.CTkComboBox(top, values=self.get_vers()[:15], width=100, fg_color="#050a06"); self.mv.pack(side="left", padx=6)
+        ctk.CTkButton(top, text="🔍 Найти", width=90, fg_color="#1e8449", command=self.search_mods).pack(side="left", padx=10)
+        self.mres = ctk.CTkScrollableFrame(p, fg_color="#08100a", border_color="#143d23", border_width=1); self.mres.pack(fill="both", expand=True)
 
-    # ---------- Страницы ----------
-    def _build_launch_page(self):
-        page = ctk.CTkFrame(self.content_area, fg_color="transparent")
-        self.pages["launch"] = page
+    def build_files(self):
+        p = ctk.CTkFrame(self.body, fg_color="transparent"); self.pages["files"] = p
+        top = ctk.CTkFrame(p, fg_color="#0a120c", border_color="#184d2c", border_width=1); top.pack(fill="x", pady=(0, 8))
+        for txt, sub in [("📂 .minecraft", ""), ("🧩 mods", "mods"), ("🗂 versions", "versions")]:
+            ctk.CTkButton(top, text=txt, height=30, fg_color="#102a18", command=lambda s=sub: os.startfile(str(Path(MC_DIR) / s if s else MC_DIR))).pack(side="left", padx=8, pady=8)
+        ctk.CTkButton(top, text="🔄 Обновить", height=30, fg_color="#1e8449", command=self.ref_files).pack(side="right", padx=8)
+        cols = ctk.CTkFrame(p, fg_color="transparent"); cols.pack(fill="both", expand=True)
+        self.vlist = ctk.CTkScrollableFrame(cols, fg_color="#08100a", border_color="#143d23", border_width=1); self.vlist.pack(side="left", fill="both", expand=True, padx=(0, 4))
+        self.mlist = ctk.CTkScrollableFrame(cols, fg_color="#08100a", border_color="#143d23", border_width=1); self.mlist.pack(side="left", fill="both", expand=True, padx=(4, 0))
+        self.ref_files()
 
-        left = ctk.CTkFrame(page, fg_color="#0a120c", border_color="#184d2c", border_width=1, corner_radius=14)
-        left.pack(side="left", fill="both", expand=True, padx=(0, 10))
+    def build_april(self):
+        p = ctk.CTkFrame(self.body, fg_color="transparent"); self.pages["april"] = p
+        sc = ctk.CTkScrollableFrame(p, fg_color="#08100a", border_color="#143d23", border_width=1); sc.pack(fill="both", expand=True)
+        for v in APRIL:
+            row = ctk.CTkFrame(sc, fg_color="#0c1810"); row.pack(fill="x", padx=6, pady=4)
+            ctk.CTkLabel(row, text=v, text_color="#76ff03", font=ctk.CTkFont(family="Consolas", weight="bold")).pack(side="left", padx=10, pady=8)
+            ctk.CTkButton(row, text="Запустить", width=90, height=28, fg_color="#1e8449", command=lambda x=v: self.launch(ver=x, mode="april")).pack(side="right", padx=8, pady=4)
 
-        ctk.CTkLabel(left, text="ПРЕВЬЮ СКИНА И ПРОФИЛЬ", font=ctk.CTkFont(family="Consolas", size=12, weight="bold"), text_color="#2ecc71").pack(anchor="w", padx=14, pady=(12, 4))
+    def get_vers(self):
+        try: return [v["id"] for v in minecraft_launcher_lib.utils.get_version_list() if v["type"] == "release"][:40]
+        except Exception: return ["1.21.1", "1.20.1", "1.19.2"]
 
-        self.skin_canvas = tk.Canvas(left, width=190, height=220, bg="#040805", highlightthickness=1, highlightbackground="#1e8449")
-        self.skin_canvas.pack(pady=8)
+    def go(self, key):
+        titles = {"main": "ГЛАВНАЯ / ЗАПУСК", "clients": "КЛИЕНТЫ", "mods": "МОДЫ (MODRINTH)", "files": "ФАЙЛЫ И ВЕРСИИ", "april": "ПЕРВОАПРЕЛЬСКИЕ"}
+        self.title_lbl.configure(text=titles[key])
+        for k, b in self.nav.items():
+            b.configure(fg_color="#143d23" if k == key else "transparent", text_color="#fff" if k == key else "#b8d8c2")
+        for k, pg in self.pages.items():
+            pg.pack(fill="both", expand=True) if k == key else pg.pack_forget()
+        if key == "files": self.ref_files()
 
-        self.skin_file_lbl = ctk.CTkLabel(left, text="Скин: ol1ve_kill (STB)", font=ctk.CTkFont(family="Consolas", size=11), text_color="#8ab899")
-        self.skin_file_lbl.pack(pady=(0, 6))
+    def ref_files(self):
+        for w in self.vlist.winfo_children(): w.destroy()
+        vdir = Path(MC_DIR) / "versions"; vdir.mkdir(exist_ok=True)
+        vs = sorted([x.name for x in vdir.iterdir() if x.is_dir()], reverse=True) or ["Нет версий"]
+        for v in vs[:40]: ctk.CTkLabel(self.vlist, text=v, text_color="#b8f5c8").pack(anchor="w", padx=8, pady=4)
+        for w in self.mlist.winfo_children(): w.destroy()
+        mdir = Path(MC_DIR) / "mods"; mdir.mkdir(exist_ok=True)
+        for j in sorted(mdir.glob("*.jar"))[:50]:
+            r = ctk.CTkFrame(self.mlist, fg_color="#0c1810"); r.pack(fill="x", pady=2, padx=4)
+            ctk.CTkLabel(r, text=j.name[:28], text_color="#b8f5c8", font=ctk.CTkFont(size=10)).pack(side="left", padx=6)
+            ctk.CTkButton(r, text="✕", width=26, height=22, fg_color="#5c1a1a", command=lambda p=j: (p.unlink(missing_ok=True), self.ref_files())).pack(side="right", padx=4)
 
-        ctk.CTkButton(
-            left, text="🔄 Обновить скин с сайта", height=30, fg_color="#102a18", hover_color="#184d2c",
-            border_color="#1e8449", border_width=1, command=self.refresh_skin_preview
-        ).pack(padx=14, pady=(0, 10), fill="x")
+    def load_skin(self):
+        nick = self.nick.get().strip() or "ol1ve_kill"
+        def worker():
+            path = Path(MC_DIR) / "stb_cache" / f"{nick}.png"; path.parent.mkdir(exist_ok=True)
+            try:
+                r = requests.get(f"{SKIN_URL}{nick}.png", timeout=6)
+                if r.status_code == 200 and len(r.content) > 100: path.write_bytes(r.content)
+            except Exception: pass
+            self.after(0, lambda: self.draw_skin(path if path.exists() else None))
+        threading.Thread(target=worker, daemon=True).start()
 
-        right = ctk.CTkFrame(page, fg_color="#0a120c", border_color="#184d2c", border_width=1, corner_radius=14)
-        right.pack(side="left", fill="both", expand=True, padx=(10, 0))
+    def draw_skin(self, path):
+        self.sk_cv.delete("all")
+        if not path: self.sk_cv.create_text(85, 100, text="Скин не найден", fill="#4f7359"); return
+        try:
+            img = Image.open(path).convert("RGBA")
+            c = Image.new("RGBA", (64, 96), (0, 0, 0, 0))
+            for box, pos, sz in [((8,8,16,16),(22,4),(20,20)), ((20,20,28,32),(22,24),(20,26)), ((44,20,48,32),(14,24),(8,26)), ((36,52,40,64),(42,24),(8,26)), ((4,20,8,32),(22,50),(10,28)), ((20,52,24,64),(32,50),(10,28))]:
+                part = img.crop(box).resize(sz, Image.NEAREST); c.paste(part, pos, part)
+            big = c.resize((120, 180), Image.NEAREST)
+            head = img.crop((8,8,16,16)).resize((50,50), Image.NEAREST); big.paste(head, (64, 2), head)
+            self._sk = ImageTk.PhotoImage(big); self.sk_cv.create_image(85, 105, image=self._sk)
+        except Exception: self.sk_cv.create_text(85, 100, text="Ошибка PNG", fill="#a93226")
 
-        ctk.CTkLabel(right, text="БЫСТРЫЙ ЗАПУСК (ОФФЛАЙН / ПИРАТКА)", font=ctk.CTkFont(family="Consolas", size=12, weight="bold"), text_color="#2ecc71").pack(anchor="w", padx=14, pady=(14, 6))
-        ctk.CTkLabel(right, text="Выбери релиз Minecraft. Fabric и оптимизация включаются во вкладке «Клиенты».", text_color="#7da389", wraplength=380, justify="left").pack(anchor="w", padx=14, pady=(0, 10))
+    def search_mods(self):
+        q, ver = self.mq.get().strip(), self.mv.get()
+        if not q: return
+        self.set_st(f"Ищу {q}...")
+        def worker():
+            try:
+                fac = json.dumps([["project_type:mod"], ["categories:fabric"], [f"versions:{ver}"]])
+                hits = requests.get("https://api.modrinth.com/v2/search", params={"query": q, "facets": fac, "limit": 10}, timeout=15).json().get("hits", [])
+                self.after(0, lambda: self.show_mods(hits, ver))
+            except Exception as e: self.set_st(f"Ошибка: {e}")
+        threading.Thread(target=worker, daemon=True).start()
 
-        ctk.CTkLabel(right, text="ВЕРСИЯ MINECRAFT:", font=ctk.CTkFont(size=11, weight="bold"), text_color="#6b8f77").pack(anchor="w", padx=14)
-        self.release_combo = ctk.CTkComboBox(right, values=self.releases_cache, height=36, fg_color="#050a06", border_color="#1e8449")
-        if self.releases_cache:
-            self.release_combo.set(self.releases_cache[0])
-        self.release_combo.pack(padx=14, pady=(4, 14), fill="x")
+    def show_mods(self, hits, ver):
+        for w in self.mres.winfo_children(): w.destroy()
+        if not hits: ctk.CTkLabel(self.mres, text="Ничего не найдено", text_color="#6b8f77").pack(pady=10); return
+        for h in hits:
+            r = ctk.CTkFrame(self.mres, fg_color="#0c1810"); r.pack(fill="x", pady=3, padx=4)
+            ctk.CTkLabel(r, text=h["title"], text_color="#76ff03", font=ctk.CTkFont(weight="bold")).pack(anchor="w", padx=8, pady=(4, 0))
+            ctk.CTkLabel(r, text=(h.get("description") or "")[:90], text_color="#9ed4ad", font=ctk.CTkFont(size=10)).pack(anchor="w", padx=8)
+            slug = h.get("slug") or h["project_id"]
+            ctk.CTkButton(r, text="Установить", width=90, height=26, fg_color="#1e8449", command=lambda s=slug, v=ver: self.inst_mod(s, v)).pack(anchor="e", padx=8, pady=4)
 
-        self.quick_optimize_var = ctk.BooleanVar(value=True)
-        ctk.CTkCheckBox(
-            right, text="Оптимизация (Fabric + Sodium / Lithium / FerriteCore)",
-            variable=self.quick_optimize_var, checkbox_width=18, checkbox_height=18, text_color="#9ed4ad"
-        ).pack(anchor="w", padx=14, pady=6)
+    def inst_mod(self, slug, ver):
+        self.set_st(f"Ставлю {slug}...")
+        def worker():
+            try:
+                minecraft_launcher_lib.install.install_minecraft_version(ver, MC_DIR)
+                minecraft_launcher_lib.fabric.install_fabric(ver, MC_DIR)
+                mdir = Path(MC_DIR) / "mods"; mdir.mkdir(exist_ok=True)
+                dl_mod(slug, ver, mdir, self.set_st)
+                try: dl_mod("fabric-api", ver, mdir)
+                except Exception: pass
+                self.set_bar(1.0); self.set_st(f"Мод {slug} установлен!"); self.after(0, self.ref_files)
+            except Exception as e: self.set_st(f"Ошибка: {e}"); self.set_bar(0)
+        threading.Thread(target=worker, daemon=True).start()
 
-        ctk.CTkLabel(
-            right,
-            text="Память и ник меняются слева.\nНажми «ЗАПУСТИТЬ» внизу справа — лаунчер сам скачает игру, Fabric и моды.",
-            text_color="#5f806a", justify="left"
-        ).pack(anchor="w", padx=14, pady=(18, 0))
+    def pick_jar(self):
+        p = filedialog.askopenfilename(filetypes=[("JAR", "*.jar")])
+        if p: self.pulse_jar = p; self.set_st(f"Pulse: {os.path.basename(p)}")
 
-        self.refresh_skin_preview()
+    def set_st(self, t): self.after(0, lambda: self.status.configure(text=t))
+    def set_bar(self, v): self.after(0, lambda: self.bar.set(max(0.0, min(1.0, v))))
 
-    def _build_clients_page(self):
-        page = ctk.CTkFrame(self.content_area, fg_color="transparent")
-        self.pages["clients"] = page
+    def anim(self):
+        self.phase += 0.14; w = (math.sin(self.phase) + 1) / 2
+        self.go_btn.configure(fg_color=f"#{int(20+25*w):02x}{int(90+110*w):02x}{int(45+55*w):02x}")
+        self.top_cv.delete("all")
+        tw = max(self.top_cv.winfo_width(), 600)
+        for i in range(45):
+            y = (self.phase * 25 + i * 17) % 44
+            self.top_cv.create_text(i * (tw / 45), y, text=random.choice("01STB#"), fill="#1e8449", font=("Consolas", 9))
+        self.scan_y = (self.scan_y + 4) % 210
+        self.sk_cv.delete("fx"); self.sk_cv.create_line(2, self.scan_y, 168, self.scan_y, fill="#2ecc71", width=2, tags="fx")
+        self.after(60, self.anim)
 
-        card = ctk.CTkFrame(page, fg_color="#0a120c", border_color="#184d2c", border_width=1, corner_radius=14)
-        card.pack(fill="x", pady=(0, 12))
+    def launch(self, ver=None, mode=None):
+        nick, ram = self.nick.get().strip() or "ol1ve_kill", int(self.ram.get() or 4)
+        cur = next((k for k, p in self.pages.items() if p.winfo_ismapped()), "main")
+        if not ver:
+            if cur == "clients": ver, mode = self.cl_ver.get(), "client"
+            elif cur == "april": ver, mode = APRIL[1], "april"
+            else: ver, mode = self.rel_combo.get(), ("client" if self.opt_var.get() else "normal")
+        self.go_btn.configure(state="disabled"); self.set_bar(0.1)
+        threading.Thread(target=self.worker_launch, args=(ver, mode, nick, ram), daemon=True).start()
 
-        ctk.CTkLabel(card, text="ВЫБОР КЛИЕНТА / СБОРКИ (FABRIC)", font=ctk.CTkFont(family="Consolas", size=13, weight="bold"), text_color="#2ecc71").pack(anchor="w", padx=16, pady=(14, 8))
-
-        self.client_var = ctk.StringVar(value="Pojavly Optimize (Sodium + Lithium...)")
-        self.client_combo = ctk.CTkComboBox(
-            card,
-            values=[
-                "Pojavly Optimize (Sodium + Lithium...)",
-                "Meteor Client (чит-клиент, свежий релиз)",
-                "Pulse Visuals (выбрать JAR вручную)",
-            ],
-            variable=self.client_var,
-            height=36, fg_color="#050a06", border_color="#1e8449"
-        )
-        self.client_combo.pack(padx=16, pady=6, fill="x")
-
-        ctk.CTkLabel(card, text="Версия Minecraft под клиент:", text_color="#6b8f77").pack(anchor="w", padx=16, pady=(10, 2))
-        client_versions = [v for v in self.releases_cache if v.startswith(("1.21", "1.20", "1.19"))] or self.releases_cache
-        self.client_mc_combo = ctk.CTkComboBox(card, values=client_versions, height=34, fg_color="#050a06", border_color="#1e8449")
-        if client_versions:
-            self.client_mc_combo.set(client_versions[0])
-        self.client_mc_combo.pack(padx=16, pady=(0, 10), fill="x")
-
-        self.pulse_btn = ctk.CTkButton(
-            card, text="Выбрать локальный JAR для Pulse Visuals...", height=34,
-            fg_color="#102a18", hover_color="#184d2c", border_color="#1e8449", border_width=1,
-            command=self.pick_pulse_jar
-        )
-        self.pulse_btn.pack(padx=16, pady=(0, 14), anchor="w")
-
-        info = ctk.CTkFrame(page, fg_color="#08100a", border_color="#143d23", border_width=1, corner_radius=12)
-        info.pack(fill="x")
-        ctk.CTkLabel(
-            info,
-            text="• Pojavly Optimize — автоматически ставит Fabric и качает Sodium, Lithium, FerriteCore, ImmediatelyFast и Fabric API.\n"
-                 "• Meteor Client — качает последний JAR с GitHub + Fabric API (выбирай свежую версию игры).\n"
-                 "• Pulse Visuals — закрытый/платный клиент, поэтому его JAR нужно указать вручную.",
-            justify="left", text_color="#8ab899"
-        ).pack(padx=16, pady=12, anchor="w")
-
-    def _bui
+    def worker_launch(self, ver, mode, nick, ram):
+        try:
+            self.set_st(f"Качаю Minecraft {ver}..."); self.set_bar(0.2)
+            minecraft_launcher_lib.install.install_minecraft_version(ver, MC_DIR)
+            lv = ver
+            if mode == "client":
+                self.set_st("Ставлю Fabric..."); self.set_bar(0.4)
+                lv = minecraft_launcher_lib.fabric.install_fabric(ver, MC_DIR)
+                mdir = Path(MC_DIR) / "mods"; mdir.mkdir(exist_ok=True)
+                cl = self.cl_combo.get()
+                if "Meteor" in cl: dl_meteor(mdir)
+                elif "Pojavly" in cl:
+                    for m in OPT_MODS: self.set_st(f"Качаю {m}..."); dl_mod(m, ver, mdir)
+                elif "Pulse" in cl:
+                    if not self.pulse_jar: raise RuntimeError("Выбери JAR Pulse Visuals!")
+                    shutil.copy(self.pulse_jar, mdir / os.path.basename(self.pulse_jar))
+                try: dl_mod("fabric-api", ver, mdir)
+                except Exception: pass
+            if self.skin
