@@ -42,10 +42,45 @@ jobs:
         continue-on-error: true
         run: python build_mods.py
 
-      - name: Build Launcher EXE
-        shell: pwsh
+      - name: Fix launcher syntax & Build EXE
+        shell: python
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --noconsole --add-data "logo.png;." --collect-all customtkinter --collect-all minecraft_launcher_lib --collect-all PIL --hidden-import darkdetect --hidden-import packaging --name SantaBarbara_STB launcher.py
+          from pathlib import Path
+          import re, subprocess, sys
+
+          p = Path("launcher.py")
+          s = p.read_text(encoding="utf-8")
+
+          # Авто-починка обрезанной строки с кнопкой "Запустить" в блоке build_april
+          s = re.sub(
+              r'mode="april"\)\)\.pack\(side="right",\s*padx=8,?\s*\)?',
+              'mode="april")).pack(side="right", padx=8, pady=4)',
+              s
+          )
+          s = s.replace(
+              'mode="april")).pack(side="right", padx=8,\n',
+              'mode="april")).pack(side="right", padx=8, pady=4)\n'
+          )
+          p.write_text(s, encoding="utf-8")
+
+          # Проверка синтаксиса перед сборкой
+          chk = subprocess.run([sys.executable, "-m", "py_compile", "launcher.py"])
+          if chk.returncode != 0:
+              raise SystemExit("В launcher.py осталась синтаксическая ошибка")
+
+          # Сборка EXE
+          subprocess.run([
+              sys.executable, "-m", "PyInstaller",
+              "--noconfirm", "--clean", "--onefile", "--noconsole",
+              "--add-data", "logo.png;.",
+              "--collect-all", "customtkinter",
+              "--collect-all", "minecraft_launcher_lib",
+              "--collect-all", "PIL",
+              "--hidden-import", "darkdetect",
+              "--hidden-import", "packaging",
+              "--name", "SantaBarbara_STB",
+              "launcher.py"
+          ], check=True)
 
       - name: Save all binaries
         shell: pwsh
