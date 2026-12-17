@@ -49,23 +49,20 @@ jobs:
           import re, subprocess, sys
 
           p = Path("launcher.py")
-          s = p.read_text(encoding="utf-8")
+          lines = p.read_text(encoding="utf-8").splitlines()
 
-          # Чиним склеенную строку перед def check_promo
-          s = re.sub(
-              r'pady=4\)\s*def check_promo\(self\):',
-              'pady=4)\n\n    def check_promo(self):',
-              s
-          )
-          # Подстраховка, если еще где-то склеились методы
-          s = re.sub(
-              r'(\))def (check_promo|save_stb_config|get_vers|go|ref_files|load_skin|search_mods|show_mods|inst_mod|pick_jar|set_st|set_bar|anim|launch|worker_launch)\(self',
-              r'\1\n\n    def \2(self',
-              s
-          )
-          p.write_text(s, encoding="utf-8")
+          for i, line in enumerate(lines):
+              # 1. Чиним кнопку build_april, где потерялось pady=4)
+              if 'mode="april"' in line and '.pack(' in line:
+                  if 'pady=4' not in line:
+                      line = line.rstrip().rstrip(',') + ', pady=4)'
+              # 2. Разлепляем склеенные методы типа )def check_promo
+              line = re.sub(r'(\))\s*def ', r'\1\n\n    def ', line)
+              lines[i] = line
 
-          # Проверка синтаксиса
+          p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+          # Проверка синтаксиса перед сборкой
           chk = subprocess.run([sys.executable, "-m", "py_compile", "launcher.py"])
           if chk.returncode != 0:
               raise SystemExit("Ошибка синтаксиса в launcher.py")
