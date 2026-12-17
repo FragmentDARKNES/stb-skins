@@ -295,4 +295,4 @@ class App(ctk.CTk):
                     shutil.copy(self.pulse_jar, mdir / os.path.basename(self.pulse_jar))
                 try: dl_mod("fabric-api", ver, mdir)
                 except Exception: pass
-            if self.skin
+            if self.skin_on.get() and mode != "april":
