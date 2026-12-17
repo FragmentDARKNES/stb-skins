@@ -296,3 +296,6 @@ class App(ctk.CTk):
                 try: dl_mod("fabric-api", ver, mdir)
                 except Exception: pass
             if self.skin_on.get() and mode != "april":
+    self.set_st("Настраиваю скины STB...")
+    self.set_bar(0.75)
+    install_skins()
