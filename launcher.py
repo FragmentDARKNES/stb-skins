@@ -295,7 +295,34 @@ class App(ctk.CTk):
                     shutil.copy(self.pulse_jar, mdir / os.path.basename(self.pulse_jar))
                 try: dl_mod("fabric-api", ver, mdir)
                 except Exception: pass
-            if self.skin_on.get() and mode != "april":
-    self.set_st("Настраиваю скины STB...")
-    self.set_bar(0.75)
-    install_skins()
+            if self.skin
+if self.skin_on.get() and mode != "april":
+                self.set_st("Настраиваю скины STB...")
+                self.set_bar(0.75)
+                install_skins()
+            opt = minecraft_launcher_lib.utils.generate_test_options()
+            opt.update({
+                "username": nick,
+                "uuid": offline_uuid(nick),
+                "token": "0",
+                "jvmArguments": [
+                    f"-Xmx{ram}G",
+                    f"-Xms{max(1, ram // 2)}G",
+                    "-XX:+UseG1GC",
+                    "-Dfile.encoding=UTF-8"
+                ]
+            })
+            self.set_st("Запускаю...")
+            self.set_bar(0.95)
+            subprocess.Popen(minecraft_launcher_lib.command.get_minecraft_command(lv, MC_DIR, opt))
+            self.set_bar(1.0)
+            self.set_st("Игра запущена!")
+            self.after(2000, self.destroy)
+        except Exception as e:
+            self.after(0, lambda: messagebox.showerror("Ошибка", str(e)))
+            self.set_st(f"Ошибка: {e}")
+            self.set_bar(0)
+            self.after(0, lambda: self.go_btn.configure(state="normal"))
+
+if __name__ == "__main__":
+    App().mainloop()
