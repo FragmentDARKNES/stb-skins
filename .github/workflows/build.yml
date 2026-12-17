@@ -4,7 +4,9 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'launcher.py'
+      - 'part1.py'
+      - 'part2.py'
+      - 'part3.py'
       - 'build_mods.py'
       - '.github/workflows/build.yml'
 
@@ -42,63 +44,15 @@ jobs:
         continue-on-error: true
         run: python build_mods.py
 
-      - name: Fix launcher syntax & Build EXE
-        shell: python
+      - name: Glue parts & Build EXE
+        shell: pwsh
         run: |
-          from pathlib import Path
-          import subprocess, sys
-
-          p = Path("launcher.py")
-          lines = p.read_text(encoding="utf-8").splitlines()
-
-          start = next((i for i, l in enumerate(lines) if 'mode="april"' in l), None)
-          end = next((i for i, l in enumerate(lines) if i > (start or 0) and 'def get_vers' in l), None)
-
-          if start is None or end is None:
-              raise SystemExit(f"Не найдены границы блока: start={start}, end={end}")
-
-          replacement = [
-              '            ctk.CTkButton(row, text="Запустить", width=90, height=28, fg_color="#1e8449", command=lambda x=v: self.launch(ver=x, mode="april")).pack(side="right", padx=8, pady=4)',
-              '',
-              '    def check_promo(self):',
-              '        code = self.promo_entry.get().strip().lower()',
-              '        if code == "чит":',
-              '            self.cheat_unlocked = True',
-              '            self.promo_lbl.configure(text="Статус: ✅ ПРОМО «ЧИТ» АКТИВИРОВАН", text_color="#76ff03")',
-              '            self.cheat_box.pack(fill="x", padx=14, pady=8)',
-              '            self.save_stb_config()',
-              '            self.set_st("Промокод «чит» принят! Aimbot/KillAura/AutoTotem разблокированы.")',
-              '        else:',
-              '            self.promo_lbl.configure(text="Статус: ❌ Неверный код", text_color="#a93226")',
-              '',
-              '    def save_stb_config(self):',
-              '        cfg_dir = Path(MC_DIR) / "config"; cfg_dir.mkdir(exist_ok=True)',
-              '        cfg = {"unlocked": self.cheat_unlocked, "aimbot": self.cheat_unlocked, "killaura": self.cheat_unlocked,',
-              '               "autototem": self.cheat_unlocked, "esp": True, "tracers": True, "fullbright": True}',
-              '        (cfg_dir / "stb_client.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")',
-              '',
-          ]
-
-          lines = lines[:start] + replacement + lines[end:]
-          lines[end + len(replacement) - start] = '    def get_vers(self):'
-          p.write_text("\n".join(lines) + "\n", encoding="utf-8")
-
-          chk = subprocess.run([sys.executable, "-m", "py_compile", "launcher.py"])
-          if chk.returncode != 0:
-              raise SystemExit("Ошибка синтаксиса в launcher.py")
-
-          subprocess.run([
-              sys.executable, "-m", "PyInstaller",
-              "--noconfirm", "--clean", "--onefile", "--noconsole",
-              "--add-data", "logo.png;.",
-              "--collect-all", "customtkinter",
-              "--collect-all", "minecraft_launcher_lib",
-              "--collect-all", "PIL",
-              "--hidden-import", "darkdetect",
-              "--hidden-import", "packaging",
-              "--name", "SantaBarbara_STB",
-              "launcher.py"
-          ], check=True)
+          $p1 = Get-Content part1.py -Raw -Encoding UTF8
+          $p2 = Get-Content part2.py -Raw -Encoding UTF8
+          $p3 = Get-Content part3.py -Raw -Encoding UTF8
+          [System.IO.File]::WriteAllText("$pwd\launcher.py", $p1 + "`n" + $p2 + "`n" + $p3, [System.Text.Encoding]::UTF8)
+          python -m py_compile launcher.py
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --add-data "logo.png;." --collect-all customtkinter --collect-all minecraft_launcher_lib --collect-all PIL --hidden-import darkdetect --hidden-import packaging --name SantaBarbara_STB launcher.py
 
       - name: Save all binaries
         shell: pwsh
