@@ -7,24 +7,45 @@ for ver, jver in [("1.19.4", "17"), ("1.21.11", "21")]:
     src.mkdir(parents=True, exist_ok=True)
     res.mkdir(parents=True, exist_ok=True)
 
-    (root / "settings.gradle").write_text(f"rootProject.name = 'stb-client-{ver}'\n")
+    (root / "settings.gradle").write_text(f"""
+pluginManagement {{
+    repositories {{
+        maven {{ url = 'https://maven.fabricmc.net/' }}
+        gradlePluginPortal()
+    }}
+}}
+rootProject.name = 'stb-client-{ver}'
+""")
     (root / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx2G\n")
 
-    fabric_api_ver = "0.92.2+1.20.1" if ver == "1.19.4" else "0.130.0+1.21.1"
+    if ver == "1.19.4":
+        yarn_ver = "1.19.4+build.2"
+        loader_ver = "0.14.19"
+        api_ver = "0.87.2+1.19.4"
+        loom_ver = "1.13.6"
+    else:
+        yarn_ver = "1.21.11+build.3"
+        loader_ver = "0.18.2"
+        api_ver = "0.140.0+1.21.11"
+        loom_ver = "1.13.6"
+
     build_gradle = f"""
 plugins {{
-    id 'fabric-loom' version '1.7-SNAPSHOT'
+    id 'fabric-loom' version '{loom_ver}'
     id 'maven-publish'
 }}
 version = '1.0.0-{ver}'
 group = 'ru.stb'
 base {{ archivesName = 'stb-client-{ver}' }}
-repositories {{ mavenCentral() }}
+repositories {{
+    mavenCentral()
+    maven {{ url = 'https://maven.fabricmc.net/' }}
+}}
 dependencies {{
     minecraft "com.mojang:minecraft:{ver}"
-    mappings "net.fabricmc:yarn:{ver}+build.1:v2"
-    modImplementation "net.fabricmc:fabric-loader:0.16.5"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:{fabric_api_ver}"
+    mappings "net.fabricmc:yarn:{yarn_ver}:v2"
+    modImplementation "net.fabricmc:fabric-loader:{loader_ver}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:{api_ver}"
 }}
 java {{ withSourcesJar(); sourceCompatibility = JavaVersion.VERSION_{jver}; targetCompatibility = JavaVersion.VERSION_{jver} }}
 """
@@ -37,7 +58,7 @@ java {{ withSourcesJar(); sourceCompatibility = JavaVersion.VERSION_{jver}; targ
   "name": "STB Client",
   "environment": "client",
   "entrypoints": {{ "client": ["ru.stb.client.StbClientMod"] }},
-  "depends": {{ "fabricloader": ">=0.15.0", "minecraft": "~{ver}", "fabric-api": "*" }}
+  "depends": {{ "fabricloader": ">={loader_ver}", "minecraft": "~{ver}", "fabric-api": "*" }}
 }}""")
 
     (src / "StbClientMod.java").write_text("""
@@ -58,7 +79,7 @@ public class StbClientMod implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             while (openMenu.wasPressed() && client.currentScreen == null) client.setScreen(new StbMenuScreen());
             if (client.player == null || client.world == null) return;
-            if (fullbright && client.options.gamma != null) client.options.gamma.setValue(10.0);
+            if (fullbright && client.options.getGamma().getValue() < 10.0) client.options.getGamma().setValue(10.0);
             CombatManager.tick(client);
         });
     }
@@ -184,7 +205,7 @@ public class StbMenuScreen extends Screen {
 """
     (src / "StbMenuScreen.java").write_text(screen_src)
 
-    subprocess.run("gradle wrapper --gradle-version 8.7", shell=True, cwd=root, check=True)
+    subprocess.run("gradle wrapper --gradle-version 8.14", shell=True, cwd=root, check=True)
     subprocess.run("chmod +x gradlew && ./gradlew build --no-daemon", shell=True, cwd=root, check=True)
     for jar in (root / "build/libs").glob("*.jar"):
         if "sources" not in jar.name:
