@@ -10,7 +10,7 @@ TARGETS = [
         "loader": "0.14.24",
         "api": "0.87.2+1.19.4",
         "java": "17",
-        "loom": "1.9.2",
+        "loom": "1.6-SNAPSHOT",
         "mc_dep": "~1.19.4",
         "java_home_env": "JAVA_HOME_17_X64",
     },
