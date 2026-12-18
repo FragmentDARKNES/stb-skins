@@ -357,6 +357,54 @@
         except Exception:
             pass
 
+    def find_java(self, real_ver):
+        # 1. Официальный runtime Mojang через библиотеку
+        try:
+            ver_json = Path(MC_DIR) / "versions" / real_ver / f"{real_ver}.json"
+            jvm_comp = None
+            if ver_json.exists():
+                data = json.loads(ver_json.read_text(encoding="utf-8"))
+                jvm_comp = data.get("javaVersion", {}).get("component")
+            if not jvm_comp:
+                if str(real_ver).startswith(("1.21", "1.20.5", "1.20.6")):
+                    jvm_comp = "java-runtime-delta"
+                elif str(real_ver).startswith(("1.20", "1.19", "1.18")):
+                    jvm_comp = "java-runtime-gamma"
+                else:
+                    jvm_comp = "jre-legacy"
+            if jvm_comp:
+                minecraft_launcher_lib.runtime.install_jvm_runtime(jvm_comp, MC_DIR)
+                exe = minecraft_launcher_lib.runtime.get_executable_path(jvm_comp, MC_DIR)
+                if exe and Path(exe).exists():
+                    return str(exe)
+        except Exception:
+            pass
+
+        # 2. PATH
+        for name in ("javaw", "java"):
+            exe = shutil.which(name)
+            if exe and Path(exe).exists():
+                return exe
+
+        # 3. Стандартные папки Windows и папка runtime
+        roots = [
+            Path(MC_DIR) / "runtime",
+            Path("C:/Program Files/Eclipse Adoptium"),
+            Path("C:/Program Files/Java"),
+            Path("C:/Program Files/Microsoft"),
+            Path("C:/Program Files/Zulu"),
+            Path("C:/Program Files/Amazon Corretto"),
+            Path("C:/Program Files/BellSoft"),
+            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Eclipse Adoptium",
+        ]
+        for root in roots:
+            if root and root.exists():
+                for exe_name in ("javaw.exe", "java.exe"):
+                    found = list(root.rglob(exe_name))
+                    if found:
+                        return str(found[0])
+        return None
+
     def launch(self, ver=None, mode=None):
         nick = self.nick.get().strip() or "ol1ve_kill"
         ram = int(self.ram_slider.get() or 4)
@@ -376,17 +424,34 @@
         self.set_bar(0.1)
         threading.Thread(target=self.worker_launch, args=(ver, mode, nick, ram, client_name), daemon=True).start()
 
-    def worker_launch(self, ver, mode, nick, ram, client_name):
+        def worker_launch(self, ver, mode, nick, ram, client_name):
         try:
             real_ver = ver if mode == "april" else resolve_real_version(ver)
+            if not real_ver:
+                real_ver = "1.19.4"
             self.set_st(f"Качаю Minecraft {real_ver}...")
             self.set_bar(0.2)
             minecraft_launcher_lib.install.install_minecraft_version(real_ver, MC_DIR)
             lv = real_ver
+
             if mode == "client":
                 self.set_st(f"Клиент: {client_name} — ставлю Fabric...")
                 self.set_bar(0.4)
-                lv = minecraft_launcher_lib.fabric.install_fabric(real_ver, MC_DIR)
+                fab_ver = None
+                try:
+                    fab_ver = minecraft_launcher_lib.fabric.install_fabric(real_ver, MC_DIR)
+                except Exception as fe:
+                    self.set_st(f"Fabric: {fe}")
+                if isinstance(fab_ver, str) and fab_ver.strip():
+                    lv = fab_ver
+                else:
+                    try:
+                        installed = minecraft_launcher_lib.utils.get_installed_versions(MC_DIR)
+                        cands = [v["id"] for v in installed if str(v.get("id", "")).startswith("fabric-loader") and real_ver in str(v.get("id", ""))]
+                        lv = cands[-1] if cands else real_ver
+                    except Exception:
+                        lv = real_ver
+
                 mdir = Path(MC_DIR) / "mods"
                 mdir.mkdir(exist_ok=True)
 
@@ -419,39 +484,11 @@
                 self.set_bar(0.75)
                 install_skins(nick)
 
-
-            self.set_st("Проверяю / скачиваю Java Runtime...")
+            self.set_st("Проверяю Java...")
             self.set_bar(0.82)
-            java_exe = None
-            try:
-                ver_json = Path(MC_DIR) / "versions" / real_ver / f"{real_ver}.json"
-                jvm_comp = None
-                if ver_json.exists():
-                    jvm_comp = json.loads(ver_json.read_text(encoding="utf-8")).get("javaVersion", {}).get("component")
-                if not jvm_comp:
-                    if real_ver.startswith(("1.21", "1.20.5", "1.20.6")):
-                        jvm_comp = "java-runtime-delta"
-                    elif real_ver.startswith(("1.20", "1.19", "1.18")):
-                        jvm_comp = "java-runtime-gamma"
-                    else:
-                        jvm_comp = "jre-legacy"
-                minecraft_launcher_lib.runtime.install_jvm_runtime(jvm_comp, MC_DIR)
-                java_exe = minecraft_launcher_lib.runtime.get_executable_path(jvm_comp, MC_DIR)
-            except Exception:
-                java_exe = shutil.which("java")
-                if not java_exe:
-                    for cand in (
-                        Path("C:/Program Files/Eclipse Adoptium"),
-                        Path("C:/Program Files/Java"),
-                        Path("C:/Program Files/Microsoft"),
-                    ):
-                        if cand.exists():
-                            found = list(cand.rglob("bin/javaw.exe")) or list(cand.rglob("bin/java.exe"))
-                            if found:
-                                java_exe = str(found[0])
-                                break
+            java_exe = self.find_java(real_ver)
             if not java_exe or not Path(java_exe).exists():
-                raise RuntimeError("Не удалось скачать или найти Java Runtime")
+                raise RuntimeError("Java не найдена! Установи Java 17 (для 1.19.4) или Java 21 (для 1.21.x) с adoptium.net и перезапусти лаунчер.")
 
             self.save_profile()
             self.save_stb_config()
@@ -461,12 +498,13 @@
                 "username": nick,
                 "uuid": offline_uuid(nick),
                 "token": "0",
-                "executablePath": java_exe,
+                "executablePath": str(java_exe),
                 "jvmArguments": [f"-Xmx{ram}G", f"-Xms{max(1, ram//2)}G", "-XX:+UseG1GC", "-Dfile.encoding=UTF-8"]
             })
             self.set_st("Запускаю...")
             self.set_bar(0.95)
-            subprocess.Popen(minecraft_launcher_lib.command.get_minecraft_command(lv, MC_DIR, opt))
+            cmd = minecraft_launcher_lib.command.get_minecraft_command(lv, MC_DIR, opt)
+            subprocess.Popen(cmd)
             self.set_bar(1.0)
             self.set_st("Игра запущена! Меню: Right Shift")
             self.after(2000, self.destroy)
@@ -477,4 +515,4 @@
             self.after(0, lambda: self.go_btn.configure(state="normal"))
 
 if __name__ == "__main__":
-    App().mainloop()            
+    App().mainloop()
