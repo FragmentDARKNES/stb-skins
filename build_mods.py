@@ -97,3 +97,31 @@ java {{
 }}""", encoding="utf-8")
 
     # ... (Java-исходники StbClientMod.java, StbConfig.java, CombatManager.java, StbMenuScreen.java — без изменений)
+print(f"[STB] Running gradle build for {target}...")
+res = subprocess.run(
+    "gradle build --stacktrace --no-daemon",
+    shell=True,
+    cwd=root,
+    env=env,
+    capture_output=True,
+    text=True,
+)
+if res.stdout:
+    print(res.stdout[-6000:])
+if res.stderr:
+    print(res.stderr[-3000:])
+
+if res.returncode != 0:
+    raise SystemExit(f"[STB] Gradle failed for {target} with code {res.returncode}")
+
+copied = False
+libs_dir = root / "build/libs"
+if libs_dir.exists():
+    for jar in libs_dir.glob("*.jar"):
+        if "sources" not in jar.name:
+            pathlib.Path(f"stb-client-{target}.jar").write_bytes(jar.read_bytes())
+            print(f"[STB] Saved stb-client-{target}.jar ({jar.stat().st_size} bytes)")
+            copied = True
+            break
+if not copied:
+    raise SystemExit(f"[STB] No jar produced for {target}")
