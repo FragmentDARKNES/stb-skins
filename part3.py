@@ -1,3 +1,11 @@
+    def open_folder(self, sub):
+        target = Path(MC_DIR) / sub if sub else Path(MC_DIR)
+        target.mkdir(parents=True, exist_ok=True)
+        try:
+            os.startfile(str(target))
+        except Exception as e:
+            self.set_st(f"Не удалось открыть: {e}")
+
     def build_april(self):
         p = ctk.CTkFrame(self.body, fg_color="transparent")
         self.pages["april"] = p
@@ -23,20 +31,30 @@
     def save_stb_config(self):
         cfg_dir = Path(MC_DIR) / "config"
         cfg_dir.mkdir(exist_ok=True)
-        cfg = {"unlocked": self.cheat_unlocked, "aimbot": self.cheat_unlocked, "killaura": self.cheat_unlocked,
-               "autototem": self.cheat_unlocked, "esp": True, "tracers": True, "fullbright": True}
+        cfg = {
+            "unlocked": self.cheat_unlocked,
+            "aimbot": self.cheat_unlocked,
+            "killaura": self.cheat_unlocked,
+            "autototem": self.cheat_unlocked,
+            "esp": True,
+            "tracers": True,
+            "fullbright": True
+        }
         (cfg_dir / "stb_client.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
     def get_vers(self):
         try:
-            vs = [v["id"] for v in minecraft_launcher_lib.utils.get_version_list() if v["type"] == "release"]
-            for pref in ("1.21.11", "1.19.4"):
-                if pref in vs:
-                    vs.remove(pref)
-                    vs.insert(0, pref)
-            return vs[:40]
+            rels = get_real_releases()
+            ordered = []
+            for pref in ("1.21.4", "1.19.4", "1.20.1", "1.21.1"):
+                if pref in rels:
+                    ordered.append(pref)
+            for r in rels:
+                if r not in ordered:
+                    ordered.append(r)
+            return ordered[:40]
         except Exception:
-            return ["1.21.11", "1.19.4", "1.20.1"]
+            return ["1.21.4", "1.19.4", "1.20.1"]
 
     def go(self, key):
         titles = {"main": "ГЛАВНАЯ / 3D СКИН", "clients": "КЛИЕНТЫ", "mods": "МОДЫ (MODRINTH)", "files": "ФАЙЛЫ", "promo": "ПРОМО-КОД", "april": "1 АПРЕЛЯ"}
@@ -59,11 +77,28 @@
             w.destroy()
         mdir = Path(MC_DIR) / "mods"
         mdir.mkdir(exist_ok=True)
-        for j in sorted(mdir.glob("*.jar"))[:50]:
+        for j in sorted(mdir.glob("*.jar"))[:60]:
             r = ctk.CTkFrame(self.mlist, fg_color="#0c1810")
             r.pack(fill="x", pady=2, padx=4)
             ctk.CTkLabel(r, text=j.name[:26], text_color="#b8f5c8", font=ctk.CTkFont(size=10)).pack(side="left", padx=6)
             ctk.CTkButton(r, text="✕", width=26, height=22, fg_color="#5c1a1a", command=lambda p=j: (p.unlink(missing_ok=True), self.ref_files())).pack(side="right", padx=4)
+
+    def save_skin_bytes(self, data, nick):
+        cache = Path(MC_DIR) / "stb_cache" / f"{nick}.png"
+        cache.parent.mkdir(exist_ok=True)
+        img = Image.open(io.BytesIO(data)).convert("RGBA")
+        if img.size == (64, 32):
+            fixed = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+            fixed.paste(img, (0, 0))
+            img = fixed
+        elif img.size != (64, 64):
+            img = img.resize((64, 64), Image.NEAREST)
+        img.save(cache)
+
+        local_dir = Path(MC_DIR) / "CustomSkinLoader" / "LocalSkin" / "skins"
+        local_dir.mkdir(parents=True, exist_ok=True)
+        img.save(local_dir / f"{nick}.png")
+        return cache
 
     def load_skin(self):
         nick = self.nick.get().strip() or "ol1ve_kill"
@@ -73,10 +108,55 @@
             try:
                 r = requests.get(f"{SITE}{nick}.png", timeout=6)
                 if r.status_code == 200 and len(r.content) > 100:
-                    path.write_bytes(r.content)
+                    self.save_skin_bytes(r.content, nick)
             except Exception:
                 pass
             self.skin3d.load(path if path.exists() else None)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def download_external_skin(self):
+        src = self.skin_src_combo.get()
+        query = self.skin_input.get().strip()
+        nick = self.nick.get().strip() or "ol1ve_kill"
+
+        if src == "Локальный PNG":
+            p = filedialog.askopenfilename(filetypes=[("PNG Skin", "*.png")])
+            if not p:
+                return
+            try:
+                data = Path(p).read_bytes()
+                cache = self.save_skin_bytes(data, nick)
+                self.skin3d.load(cache)
+                self.set_st(f"Скин загружен из файла: {os.path.basename(p)}")
+            except Exception as e:
+                messagebox.showerror("Ошибка скина", str(e))
+            return
+
+        self.set_st(f"Качаю скин ({src})...")
+        def worker():
+            try:
+                if src == "STB GitHub":
+                    url = f"{SITE}{query or nick}.png"
+                elif src == "Minotar (Mojang)":
+                    url = f"https://minotar.net/skin/{query or nick}"
+                elif src == "Ely.by":
+                    url = f"https://authserver.ely.by/textures/skin/{query or nick}"
+                else:
+                    url = query
+                if not url:
+                    raise RuntimeError("Укажи ссылку или ник")
+                r = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+                if r.status_code != 200 or len(r.content) < 64:
+                    if src == "Ely.by":
+                        r = requests.get(f"http://skinsystem.ely.by/skins/{query or nick}.png", timeout=15)
+                    elif src == "Minotar (Mojang)":
+                        r = requests.get(f"https://mc-heads.net/skin/{query or nick}", timeout=15)
+                r.raise_for_status()
+                cache = self.save_skin_bytes(r.content, nick)
+                self.skin3d.load(cache)
+                self.set_st(f"Скин успешно скачан ({src})")
+            except Exception as e:
+                self.set_st(f"Ошибка скачивания скина: {e}")
         threading.Thread(target=worker, daemon=True).start()
 
     def search_mods(self):
@@ -108,13 +188,14 @@
         self.set_st(f"Ставлю {slug}...")
         def worker():
             try:
-                minecraft_launcher_lib.install.install_minecraft_version(ver, MC_DIR)
-                minecraft_launcher_lib.fabric.install_fabric(ver, MC_DIR)
+                real_ver = resolve_real_version(ver)
+                minecraft_launcher_lib.install.install_minecraft_version(real_ver, MC_DIR)
+                minecraft_launcher_lib.fabric.install_fabric(real_ver, MC_DIR)
                 mdir = Path(MC_DIR) / "mods"
                 mdir.mkdir(exist_ok=True)
-                dl_mod(slug, ver, mdir, self.set_st)
+                dl_mod(slug, real_ver, mdir, self.set_st)
                 try:
-                    dl_mod("fabric-api", ver, mdir)
+                    dl_mod("fabric-api", real_ver, mdir)
                 except Exception:
                     pass
                 self.set_bar(1.0)
@@ -151,50 +232,78 @@
         except Exception:
             pass
         try:
-            self.after(55, self.anim)
+            self.after(38, self.anim)
         except Exception:
             pass
 
     def launch(self, ver=None, mode=None):
-        nick, ram = self.nick.get().strip() or "ol1ve_kill", int(self.ram_slider.get() or 4)
+        nick = self.nick.get().strip() or "ol1ve_kill"
+        ram = int(self.ram_slider.get() or 4)
         cur = next((k for k, p in self.pages.items() if p.winfo_ismapped()), "main")
+        client_name = self.cl_combo.get()
         if not ver:
             if cur == "clients":
                 ver, mode = self.cl_ver.get(), "client"
             elif cur == "april":
                 ver, mode = APRIL[1], "april"
             else:
-                ver, mode = self.rel_combo.get(), "client"
+                ver = self.rel_combo.get()
+                mode = "client" if self.opt_var.get() else "normal"
+                client_name = "STB Client (меню Right Shift)" if self.cheat_unlocked else "Pojavly Optimize (Sodium + Lithium)"
         self.go_btn.configure(state="disabled")
         self.set_bar(0.1)
-        threading.Thread(target=self.worker_launch, args=(ver, mode, nick, ram), daemon=True).start()
+        threading.Thread(target=self.worker_launch, args=(ver, mode, nick, ram, client_name), daemon=True).start()
 
-    def worker_launch(self, ver, mode, nick, ram):
+    def worker_launch(self, ver, mode, nick, ram, client_name):
         try:
-            self.set_st(f"Качаю Minecraft {ver}...")
+            real_ver = ver if mode == "april" else resolve_real_version(ver)
+            self.set_st(f"Качаю Minecraft {real_ver}...")
             self.set_bar(0.2)
-            minecraft_launcher_lib.install.install_minecraft_version(ver, MC_DIR)
-            lv = ver
+            minecraft_launcher_lib.install.install_minecraft_version(real_ver, MC_DIR)
+            lv = real_ver
+
             if mode == "client":
                 self.set_st("Ставлю Fabric...")
                 self.set_bar(0.4)
-                lv = minecraft_launcher_lib.fabric.install_fabric(ver, MC_DIR)
+                lv = minecraft_launcher_lib.fabric.install_fabric(real_ver, MC_DIR)
                 mdir = Path(MC_DIR) / "mods"
                 mdir.mkdir(exist_ok=True)
-                if self.cheat_unlocked or "STB" in self.cl_combo.get():
-                    install_stb_client(ver, mdir, self.set_st)
-                for m in OPT_MODS:
-                    dl_mod(m, ver, mdir, self.set_st)
-                try:
-                    dl_mod("fabric-api", ver, mdir)
-                except Exception:
-                    pass
+
+                if "Meteor" in client_name:
+                    self.set_st("Качаю Meteor Client...")
+                    dl_meteor(mdir, self.set_st)
+                    try:
+                        dl_mod("fabric-api", real_ver, mdir)
+                    except Exception:
+                        pass
+                elif "Pulse" in client_name:
+                    if not self.pulse_jar or not os.path.exists(self.pulse_jar):
+                        raise RuntimeError("Выбери JAR Pulse Visuals во вкладке КЛИЕНТЫ!")
+                    self.set_st("Копирую Pulse Visuals...")
+                    shutil.copy(self.pulse_jar, mdir / os.path.basename(self.pulse_jar))
+                    try:
+                        dl_mod("fabric-api", real_ver, mdir)
+                    except Exception:
+                        pass
+                elif "Pojavly" in client_name:
+                    for m in OPT_MODS:
+                        self.set_st(f"Качаю {m}...")
+                        dl_mod(m, real_ver, mdir, self.set_st)
+                else:
+                    # STB Client + оптимизация
+                    install_stb_client(real_ver, mdir, self.set_st)
+                    for m in OPT_MODS:
+                        self.set_st(f"Качаю {m}...")
+                        dl_mod(m, real_ver, mdir, self.set_st)
+
             if self.skin_on.get() and mode != "april":
-                self.set_st("Настраиваю скины STB...")
+                self.set_st("Настраиваю скины (LocalSkin + GitHub)...")
                 self.set_bar(0.75)
-                install_skins()
-            if self.cheat_unlocked:
+                install_skins(nick)
+
+            if self.cheat_unlocked or mode == "client":
                 self.save_stb_config()
+
             opt = minecraft_launcher_lib.utils.generate_test_options()
             opt.update({
                 "username": nick,
@@ -209,7 +318,7 @@
             self.set_st("Игра запущена! Меню: Right Shift")
             self.after(2000, self.destroy)
         except Exception as e:
-            self.after(0, lambda: messagebox.showerror("Ошибка", str(e)))
+            self.after(0, lambda: messagebox.showerror("Ошибка запуска", str(e)))
             self.set_st(f"Ошибка: {e}")
             self.set_bar(0)
             self.after(0, lambda: self.go_btn.configure(state="normal"))
