@@ -419,7 +419,39 @@
                 self.set_bar(0.75)
                 install_skins(nick)
 
-            
+
+            self.set_st("Проверяю / скачиваю Java Runtime...")
+            self.set_bar(0.82)
+            java_exe = None
+            try:
+                ver_json = Path(MC_DIR) / "versions" / real_ver / f"{real_ver}.json"
+                jvm_comp = None
+                if ver_json.exists():
+                    jvm_comp = json.loads(ver_json.read_text(encoding="utf-8")).get("javaVersion", {}).get("component")
+                if not jvm_comp:
+                    if real_ver.startswith(("1.21", "1.20.5", "1.20.6")):
+                        jvm_comp = "java-runtime-delta"
+                    elif real_ver.startswith(("1.20", "1.19", "1.18")):
+                        jvm_comp = "java-runtime-gamma"
+                    else:
+                        jvm_comp = "jre-legacy"
+                minecraft_launcher_lib.runtime.install_jvm_runtime(jvm_comp, MC_DIR)
+                java_exe = minecraft_launcher_lib.runtime.get_executable_path(jvm_comp, MC_DIR)
+            except Exception:
+                java_exe = shutil.which("java")
+                if not java_exe:
+                    for cand in (
+                        Path("C:/Program Files/Eclipse Adoptium"),
+                        Path("C:/Program Files/Java"),
+                        Path("C:/Program Files/Microsoft"),
+                    ):
+                        if cand.exists():
+                            found = list(cand.rglob("bin/javaw.exe")) or list(cand.rglob("bin/java.exe"))
+                            if found:
+                                java_exe = str(found[0])
+                                break
+            if not java_exe or not Path(java_exe).exists():
+                raise RuntimeError("Не удалось скачать или найти Java Runtime")
 
             self.save_profile()
             self.save_stb_config()
@@ -429,6 +461,7 @@
                 "username": nick,
                 "uuid": offline_uuid(nick),
                 "token": "0",
+                "executablePath": java_exe,
                 "jvmArguments": [f"-Xmx{ram}G", f"-Xms{max(1, ram//2)}G", "-XX:+UseG1GC", "-Dfile.encoding=UTF-8"]
             })
             self.set_st("Запускаю...")
@@ -444,4 +477,4 @@
             self.after(0, lambda: self.go_btn.configure(state="normal"))
 
 if __name__ == "__main__":
-    App().mainloop()
+    App().mainloop()            
