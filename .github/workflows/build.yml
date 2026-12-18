@@ -49,12 +49,16 @@ jobs:
         run: python build_mods.py
 
       - name: Glue parts, fix tail & Build EXE
-        continue-on-error: true
         shell: python
         run: |
           import shutil, subprocess, sys, textwrap
           from pathlib import Path
           from PIL import Image
+
+          for f in ("part1.py", "part2.py", "part3.py"):
+              p = Path(f)
+              if not p.exists() or p.stat().st_size < 50:
+                  raise SystemExit(f"Файл {f} отсутствует или пустой!")
 
           if not Path("logo.png").exists() and Path("62376f0a1a5cd5be.png").exists():
               shutil.copy("62376f0a1a5cd5be.png", "logo.png")
@@ -232,7 +236,12 @@ jobs:
               lines = lines[:cut] + tail_lines
 
           Path("launcher.py").write_text("\n".join(lines) + "\n", encoding="utf-8")
-          subprocess.run([sys.executable, "-m", "py_compile", "launcher.py"], check=True)
+
+          chk = subprocess.run([sys.executable, "-m", "py_compile", "launcher.py"], capture_output=True, text=True)
+          if chk.returncode != 0:
+              print("=== ОШИБКА СИНТАКСИСА launcher.py ===")
+              print(chk.stderr)
+              raise SystemExit(1)
 
           if Path("logo.png").exists():
               im = Image.open("logo.png").convert("RGBA")
@@ -240,7 +249,7 @@ jobs:
           else:
               Image.new("RGBA", (64, 64), (46, 204, 113, 255)).save("icon.ico", sizes=[(64,64),(32,32),(16,16)])
 
-          subprocess.run([
+          res = subprocess.run([
               sys.executable, "-m", "PyInstaller",
               "--noconfirm", "--clean", "--onefile", "--noconsole",
               "--icon=icon.ico",
@@ -253,15 +262,22 @@ jobs:
               "--hidden-import", "packaging",
               "--name", "SantaBarbara_STB",
               "launcher.py"
-          ], check=True)
+          ])
+          if res.returncode != 0:
+              raise SystemExit("PyInstaller завершился с ошибкой!")
 
       - name: Save all binaries
-        if: always()
         shell: pwsh
         run: |
+          if (!(Test-Path dist\SantaBarbara_STB.exe)) {
+            throw "dist\SantaBarbara_STB.exe не был собран! Смотри лог шага Build EXE."
+          }
+          Get-Item dist\SantaBarbara_STB.exe | Select-Object Name, Length, LastWriteTime
+          Get-FileHash dist\SantaBarbara_STB.exe -Algorithm SHA256
+
           $tmp = "$env:TEMP\stb_save"
           New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-          if (Test-Path dist\SantaBarbara_STB.exe) { Copy-Item dist\SantaBarbara_STB.exe "$tmp\SantaBarbara_STB.exe" -Force }
+          Copy-Item dist\SantaBarbara_STB.exe "$tmp\SantaBarbara_STB.exe" -Force
           if (Test-Path stb-client-1.19.4.jar) { Copy-Item stb-client-1.19.4.jar $tmp -Force }
           if (Test-Path stb-client-1.21.11.jar) { Copy-Item stb-client-1.21.11.jar $tmp -Force }
 
@@ -269,17 +285,14 @@ jobs:
           git reset --hard origin/main
           git clean -fd
 
-          $changed = $false
-          if (Test-Path "$tmp\SantaBarbara_STB.exe") { Copy-Item "$tmp\SantaBarbara_STB.exe" . -Force; $changed = $true }
-          if (Test-Path "$tmp\stb-client-1.19.4.jar") { Copy-Item "$tmp\stb-client-1.19.4.jar" . -Force; $changed = $true }
-          if (Test-Path "$tmp\stb-client-1.21.11.jar") { Copy-Item "$tmp\stb-client-1.21.11.jar" . -Force; $changed = $true }
+          Copy-Item "$tmp\SantaBarbara_STB.exe" . -Force
+          if (Test-Path "$tmp\stb-client-1.19.4.jar") { Copy-Item "$tmp\stb-client-1.19.4.jar" . -Force }
+          if (Test-Path "$tmp\stb-client-1.21.11.jar") { Copy-Item "$tmp\stb-client-1.21.11.jar" . -Force }
 
-          if ($changed) {
-            git config user.name "github-actions"
-            git config user.email "github-actions@github.com"
-            git add SantaBarbara_STB.exe stb-client-1.19.4.jar stb-client-1.21.11.jar 2>$null
-            git commit -m "Build STB binaries [skip ci]" || echo "No changes"
-            git push origin main
-          } else {
-            Write-Host "No binaries were built"
-          }
+          git config user.name "github-actions"
+          git config user.email "github-actions@github.com"
+          git add SantaBarbara_STB.exe
+          if (Test-Path stb-client-1.19.4.jar) { git add stb-client-1.19.4.jar }
+          if (Test-Path stb-client-1.21.11.jar) { git add stb-client-1.21.11.jar }
+          git commit -m "Build STB binaries [skip ci]" || echo "No changes"
+          git push origin main
