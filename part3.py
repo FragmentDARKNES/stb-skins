@@ -358,7 +358,6 @@
             pass
 
     def find_java(self, real_ver):
-        # 1. Официальный runtime Mojang через библиотеку
         try:
             ver_json = Path(MC_DIR) / "versions" / real_ver / f"{real_ver}.json"
             jvm_comp = None
@@ -380,13 +379,11 @@
         except Exception:
             pass
 
-        # 2. PATH
         for name in ("javaw", "java"):
             exe = shutil.which(name)
             if exe and Path(exe).exists():
                 return exe
 
-        # 3. Стандартные папки Windows и папка runtime
         roots = [
             Path(MC_DIR) / "runtime",
             Path("C:/Program Files/Eclipse Adoptium"),
@@ -424,10 +421,10 @@
         self.set_bar(0.1)
         threading.Thread(target=self.worker_launch, args=(ver, mode, nick, ram, client_name), daemon=True).start()
 
-        def worker_launch(self, ver, mode, nick, ram, client_name):
+    def worker_launch(self, ver, mode, nick, ram, client_name):
         try:
             real_ver = ver if mode == "april" else resolve_real_version(ver)
-            if not real_ver:
+                        if not real_ver:
                 real_ver = "1.19.4"
             self.set_st(f"Качаю Minecraft {real_ver}...")
             self.set_bar(0.2)
