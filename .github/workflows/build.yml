@@ -48,25 +48,82 @@ jobs:
         continue-on-error: true
         run: python build_mods.py
 
-      - name: Glue parts & Build EXE
+      - name: Glue parts, make icon & Build EXE
         shell: pwsh
         run: |
+          if (!(Test-Path logo.png) -and (Test-Path 62376f0a1a5cd5be.png)) {
+            Copy-Item 62376f0a1a5cd5be.png logo.png -Force
+          }
+
           $p1 = Get-Content part1.py -Raw -Encoding UTF8
           $p2 = Get-Content part2.py -Raw -Encoding UTF8
           $p3 = Get-Content part3.py -Raw -Encoding UTF8
           [System.IO.File]::WriteAllText("$pwd\launcher.py", $p1 + "`n" + $p2 + "`n" + $p3, [System.Text.Encoding]::UTF8)
+
+          @'
+          from pathlib import Path
+          p = Path("launcher.py")
+          s = p.read_text(encoding="utf-8")
+          if "ICON = BASE" not in s:
+              s = s.replace('LOGO = BASE / "logo.png"', 'LOGO = BASE / "logo.png"\nICON = BASE / "icon.ico"')
+          old_block = '''if LOGO.exists():
+            try:
+                self._ic = ImageTk.PhotoImage(Image.open(LOGO).resize((64, 64)))
+                self.iconphoto(True, self._ic)
+            except Exception:
+                pass'''
+          new_block = '''try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ru.stb.santabarbara")
+        except Exception:
+            pass
+        if LOGO.exists():
+            try:
+                self._ic = ImageTk.PhotoImage(Image.open(LOGO).resize((64, 64)))
+                self.iconphoto(True, self._ic)
+            except Exception:
+                pass
+        if ICON.exists():
+            try:
+                self.iconbitmap(str(ICON))
+            except Exception:
+                pass'''
+          if old_block in s:
+              s = s.replace(old_block, new_block)
+          p.write_text(s, encoding="utf-8")
+
+          from PIL import Image
+          if Path("logo.png").exists():
+              im = Image.open("logo.png").convert("RGBA")
+              im.save("icon.ico", sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])
+          else:
+              Image.new("RGBA", (64, 64), (46, 204, 113, 255)).save("icon.ico", sizes=[(16,16),(32,32),(48,48),(64,64)])
+          '@ | python -
+
           python -m py_compile launcher.py
-          python -m PyInstaller --noconfirm --clean --onefile --noconsole --add-data "logo.png;." --collect-all customtkinter --collect-all minecraft_launcher_lib --collect-all PIL --hidden-import darkdetect --hidden-import packaging --name SantaBarbara_STB launcher.py
+          python -m PyInstaller --noconfirm --clean --onefile --noconsole --icon=icon.ico --add-data "logo.png;." --add-data "icon.ico;." --collect-all customtkinter --collect-all minecraft_launcher_lib --collect-all PIL --hidden-import darkdetect --hidden-import packaging --name SantaBarbara_STB launcher.py
 
       - name: Save all binaries
         shell: pwsh
         run: |
-          Copy-Item dist\SantaBarbara_STB.exe SantaBarbara_STB.exe -Force
+          $tmp = "$env:TEMP\stb_save"
+          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          Copy-Item dist\SantaBarbara_STB.exe "$tmp\SantaBarbara_STB.exe" -Force
+          if (Test-Path stb-client-1.19.4.jar) { Copy-Item stb-client-1.19.4.jar $tmp -Force }
+          if (Test-Path stb-client-1.21.11.jar) { Copy-Item stb-client-1.21.11.jar $tmp -Force }
+
+          git fetch origin main
+          git reset --hard origin/main
+          git clean -fd
+
+          Copy-Item "$tmp\SantaBarbara_STB.exe" . -Force
+          if (Test-Path "$tmp\stb-client-1.19.4.jar") { Copy-Item "$tmp\stb-client-1.19.4.jar" . -Force }
+          if (Test-Path "$tmp\stb-client-1.21.11.jar") { Copy-Item "$tmp\stb-client-1.21.11.jar" . -Force }
+
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
           git add SantaBarbara_STB.exe
           if (Test-Path stb-client-1.19.4.jar) { git add stb-client-1.19.4.jar }
           if (Test-Path stb-client-1.21.11.jar) { git add stb-client-1.21.11.jar }
-          git commit -m "Build STB binaries" || echo "No changes"
-          git pull --rebase origin main
+          git commit -m "Build STB binaries [skip ci]" || echo "No changes"
           git push origin main
