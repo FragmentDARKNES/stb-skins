@@ -10,6 +10,10 @@ on:
       - 'build_mods.py'
       - '.github/workflows/build.yml'
 
+concurrency:
+  group: stb-build
+  cancel-in-progress: true
+
 permissions:
   contents: write
 
@@ -64,4 +68,5 @@ jobs:
           if (Test-Path stb-client-1.19.4.jar) { git add stb-client-1.19.4.jar }
           if (Test-Path stb-client-1.21.11.jar) { git add stb-client-1.21.11.jar }
           git commit -m "Build STB binaries" || echo "No changes"
-          git push
+          git pull --rebase origin main
+          git push origin main
