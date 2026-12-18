@@ -48,58 +48,17 @@ jobs:
         continue-on-error: true
         run: python build_mods.py
 
-      - name: Glue parts, make icon & Build EXE
+      - name: Glue parts & Build EXE
         shell: pwsh
         run: |
           if (!(Test-Path logo.png) -and (Test-Path 62376f0a1a5cd5be.png)) {
             Copy-Item 62376f0a1a5cd5be.png logo.png -Force
           }
-
           $p1 = Get-Content part1.py -Raw -Encoding UTF8
           $p2 = Get-Content part2.py -Raw -Encoding UTF8
           $p3 = Get-Content part3.py -Raw -Encoding UTF8
           [System.IO.File]::WriteAllText("$pwd\launcher.py", $p1 + "`n" + $p2 + "`n" + $p3, [System.Text.Encoding]::UTF8)
-
-          @'
-          from pathlib import Path
-          p = Path("launcher.py")
-          s = p.read_text(encoding="utf-8")
-          if "ICON = BASE" not in s:
-              s = s.replace('LOGO = BASE / "logo.png"', 'LOGO = BASE / "logo.png"\nICON = BASE / "icon.ico"')
-          old_block = '''if LOGO.exists():
-            try:
-                self._ic = ImageTk.PhotoImage(Image.open(LOGO).resize((64, 64)))
-                self.iconphoto(True, self._ic)
-            except Exception:
-                pass'''
-          new_block = '''try:
-            import ctypes
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("ru.stb.santabarbara")
-        except Exception:
-            pass
-        if LOGO.exists():
-            try:
-                self._ic = ImageTk.PhotoImage(Image.open(LOGO).resize((64, 64)))
-                self.iconphoto(True, self._ic)
-            except Exception:
-                pass
-        if ICON.exists():
-            try:
-                self.iconbitmap(str(ICON))
-            except Exception:
-                pass'''
-          if old_block in s:
-              s = s.replace(old_block, new_block)
-          p.write_text(s, encoding="utf-8")
-
-          from PIL import Image
-          if Path("logo.png").exists():
-              im = Image.open("logo.png").convert("RGBA")
-              im.save("icon.ico", sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])
-          else:
-              Image.new("RGBA", (64, 64), (46, 204, 113, 255)).save("icon.ico", sizes=[(16,16),(32,32),(48,48),(64,64)])
-          '@ | python -
-
+          python -c "from PIL import Image; im = Image.open('logo.png').convert('RGBA'); im.save('icon.ico', sizes=[(256,256),(128,128),(64,64),(48,48),(32,32),(16,16)])"
           python -m py_compile launcher.py
           python -m PyInstaller --noconfirm --clean --onefile --noconsole --icon=icon.ico --add-data "logo.png;." --add-data "icon.ico;." --collect-all customtkinter --collect-all minecraft_launcher_lib --collect-all PIL --hidden-import darkdetect --hidden-import packaging --name SantaBarbara_STB launcher.py
 
