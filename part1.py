@@ -25,7 +25,8 @@ def offline_uuid(name):
 def dl_mod(slug, ver, mods_dir, cb=None):
     r = requests.get(f"https://api.modrinth.com/v2/project/{slug}/version",
                      params={"loaders": '["fabric"]', "game_versions": f'["{ver}"]'}, timeout=15).json()
-    if not r: raise RuntimeError(f"Нет мода {slug} для {ver}")
+    if not r:
+        raise RuntimeError(f"Нет мода {slug} для {ver}")
     f = r[0]["files"][0]
     dst = mods_dir / f["filename"]
     if not dst.exists():
@@ -45,19 +46,23 @@ def install_stb_client(ver, mods_dir, cb=None):
                 if r.status_code == 200 and len(r.content) > 1000:
                     dst.write_bytes(r.content)
                     break
-            except Exception: pass
+            except Exception:
+                pass
     return dst
 
 def install_skins():
     mods, csl = Path(MC_DIR) / "mods", Path(MC_DIR) / "CustomSkinLoader"
-    mods.mkdir(exist_ok=True); csl.mkdir(exist_ok=True)
+    mods.mkdir(exist_ok=True)
+    csl.mkdir(exist_ok=True)
     jar = mods / "CustomSkinLoader_Universal.jar"
     if not jar.exists():
         try:
             r = requests.get("https://api.github.com/repos/xfl03/CustomSkinLoader/releases/latest", timeout=15).json()
             a = next((x for x in r.get("assets", []) if x["name"].endswith(".jar")), None)
-            if a: jar.write_bytes(requests.get(a["browser_download_url"], timeout=40).content)
-        except Exception: pass
+            if a:
+                jar.write_bytes(requests.get(a["browser_download_url"], timeout=40).content)
+        except Exception:
+            pass
     cfg = {"version": "14.10", "loadlist": [{"name": "STB", "type": "CustomSkinAPI", "root": SITE}], "enableCape": False}
     (csl / "CustomSkinLoader.json").write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
@@ -66,15 +71,20 @@ class Skin3D:
         self.yaw, self.pitch, self.t = 0.0, 0.0, 0.0
         self.drag = False
         self.last = (0, 0)
-        self.texture = None
+        self.texture = Image.new("RGBA", (64, 64), (70, 110, 85, 255))
 
     def load(self, path):
+        default_img = Image.new("RGBA", (64, 64), (70, 110, 85, 255))
         if path and Path(path).exists():
             try:
-                self.texture = Image.open(path).convert("RGBA")
+                img = Image.open(path).convert("RGBA")
+                if img.size != (64, 64):
+                    img = img.resize((64, 64), Image.NEAREST)
+                self.texture = img
                 return
-            except Exception: pass
-        self.texture = Image.new("RGBA", (64, 64), (70, 110, 85, 255))
+            except Exception:
+                pass
+        self.texture = default_img
 
     @staticmethod
     def rot(x, y, z, yaw, pitch):
@@ -99,8 +109,11 @@ class Skin3D:
         ]
 
     def render(self, canvas):
+        if self.texture is None:
+            self.load(None)
         canvas.delete("all")
-        if not self.drag: self.yaw += 0.025
+        if not self.drag:
+            self.yaw += 0.025
         self.t += 0.08
         items, tex = [], self.texture
         for _, x0,x1,y0,y1,z0,z1, *uvs in self.boxes():
@@ -125,9 +138,11 @@ class Skin3D:
                             return (ax+(bx-ax)*fv, ay+(by-ay)*fv, az+(bz-az)*fv)
                         q = [lerp4(p0,p1,p2,p3, fu0,fv0), lerp4(p0,p1,p2,p3, fu1,fv0),
                              lerp4(p0,p1,p2,p3, fu1,fv1), lerp4(p0,p1,p2,p3, fu0,fv1)]
-                        u = int(u0 + (u1-u0)*(i+0.5)/steps); v = int(v0 + (v1-v0)*(j+0.5)/steps)
-                        px = tex.getpixel((min(63,max(0,u)), min(63,max(0,v))))
-                        if px[3] < 30: continue
+                        u = int(u0 + (u1-u0)*(i+0.5)/steps)
+                        v = int(v0 + (v1-v0)*(j+0.5)/steps)
+                        px = tex.getpixel((min(63, max(0, u)), min(63, max(0, v))))
+                        if px[3] < 30:
+                            continue
                         col = f"#{int(px[0]*shade):02x}{int(px[1]*shade):02x}{int(px[2]*shade):02x}"
                         pts, zs = [], []
                         for vx,vy,vz in q:
@@ -147,7 +162,8 @@ class Skin3D:
             items.append((sz, "dot", (sx, sy, r_px), col))
         items.sort(key=lambda x: x[0], reverse=True)
         for _, typ, data, col in items:
-            if typ == "poly": canvas.create_polygon(*data, fill=col, outline=col, width=1)
+            if typ == "poly":
+                canvas.create_polygon(*data, fill=col, outline=col, width=1)
             else:
                 x, y, r = data
                 canvas.create_oval(x-r, y-r, x+r, y+r, fill=col, outline="")
