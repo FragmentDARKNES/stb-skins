@@ -1,44 +1,42 @@
-import os
+import json
 import pathlib
 import subprocess
+import requests
 
-TARGETS = [
-    {
-        "target": "1.19.4",
-        "mc": "1.19.4",
-        "yarn": "1.19.4+build.2",
-        "loader": "0.14.24",
-        "api": "0.87.2+1.19.4",
-        "java": "17",
-        "loom": "1.9.2",
-        "mc_dep": "~1.19.4",
-        "java_home_env": "JAVA_HOME_17_X64",
-    },
-    {
-        "target": "1.21.11",
-        "mc": "1.21.4",
-        "yarn": "1.21.4+build.8",
-        "loader": "0.16.10",
-        "api": "0.119.2+1.21.4",
-        "java": "21",
-        "loom": "1.9.2",
-        "mc_dep": ">=1.21 <1.22",
-        "java_home_env": "JAVA_HOME_21_X64",
-    },
-]
+TARGETS = ["1.19.4", "1.21.11"]
 
-for cfg in TARGETS:
-    target = cfg["target"]
-    print(f"\n[STB] ===== Building {target} (MC {cfg['mc']}, Loom {cfg['loom']}) =====")
+def resolve_versions(target_ver):
+    build_ver = target_ver
+    yarn_list = requests.get(f"https://meta.fabricmc.net/v2/versions/yarn/{build_ver}", timeout=20).json()
+    if not yarn_list:
+        for fallback in ("1.21.4", "1.21.1", "1.21"):
+            yarn_list = requests.get(f"https://meta.fabricmc.net/v2/versions/yarn/{fallback}", timeout=20).json()
+            if yarn_list:
+                build_ver = fallback
+                break
+    if not yarn_list:
+        raise RuntimeError(f"Не найдены Yarn-маппинги для {target_ver}")
 
-    env = os.environ.copy()
-    java_home = os.environ.get(cfg["java_home_env"])
-    if java_home:
-        env["JAVA_HOME"] = java_home
-        env["PATH"] = os.path.join(java_home, "bin") + os.pathsep + env.get("PATH", "")
-        print(f"[STB] Using JAVA_HOME={java_home}")
-    else:
-        print(f"[STB] WARNING: {cfg['java_home_env']} not set, using default Java")
+    yarn_ver = yarn_list[0]["version"]
+    loaders = requests.get("https://meta.fabricmc.net/v2/versions/loader", timeout=20).json()
+    loader_ver = loaders[0]["version"]
+
+    modrinth = requests.get(
+        "https://api.modrinth.com/v2/project/fabric-api/version",
+        params={"game_versions": json.dumps([build_ver]), "loaders": json.dumps(["fabric"])},
+        timeout=20,
+    ).json()
+    if not modrinth:
+        raise RuntimeError(f"Не найден Fabric API для {build_ver}")
+    api_ver = modrinth[0]["version_number"]
+    return build_ver, yarn_ver, loader_ver, api_ver
+
+for target in TARGETS:
+    build_ver, yarn_ver, loader_ver, api_ver = resolve_versions(target)
+    jver = "17" if target.startswith("1.19") else "21"
+    mc_dep = f"~{build_ver}" if target.startswith("1.19") else ">=1.21 <1.22"
+
+    print(f"[STB] Building {target} (base {build_ver}, yarn {yarn_ver}, loader {loader_ver}, api {api_ver})")
 
     root = pathlib.Path(f"mod_{target}")
     src = root / "src/main/java/ru/stb/client"
@@ -57,32 +55,32 @@ for cfg in TARGETS:
         encoding="utf-8",
     )
 
-    (root / "gradle.properties").write_text(
-        "org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n",
-        encoding="utf-8",
-    )
+    (root / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx2G\n", encoding="utf-8")
 
     (root / "build.gradle").write_text(
         f"""plugins {{
-    id 'fabric-loom' version '{cfg["loom"]}'
+    id 'fabric-loom' version '1.7-SNAPSHOT'
     id 'maven-publish'
 }}
-version = '1.0.0'
+version = '1.0.0-{target}'
 group = 'ru.stb'
 base {{ archivesName = 'stb-client-{target}' }}
+
 repositories {{
     mavenCentral()
     maven {{ url = 'https://maven.fabricmc.net/' }}
 }}
+
 dependencies {{
-    minecraft "com.mojang:minecraft:{cfg["mc"]}"
-    mappings "net.fabricmc:yarn:{cfg["yarn"]}:v2"
-    modImplementation "net.fabricmc:fabric-loader:{cfg["loader"]}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:{cfg["api"]}"
+    minecraft "com.mojang:minecraft:{build_ver}"
+    mappings "net.fabricmc:yarn:{yarn_ver}:v2"
+    modImplementation "net.fabricmc:fabric-loader:{loader_ver}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:{api_ver}"
 }}
+
 java {{
-    sourceCompatibility = JavaVersion.VERSION_{cfg["java"]}
-    targetCompatibility = JavaVersion.VERSION_{cfg["java"]}
+    sourceCompatibility = JavaVersion.VERSION_{jver}
+    targetCompatibility = JavaVersion.VERSION_{jver}
 }}
 """,
         encoding="utf-8",
@@ -97,8 +95,8 @@ java {{
   "environment": "client",
   "entrypoints": {{ "client": ["ru.stb.client.StbClientMod"] }},
   "depends": {{
-    "fabricloader": ">={cfg["loader"]}",
-    "minecraft": "{cfg["mc_dep"]}",
+    "fabricloader": ">={loader_ver}",
+    "minecraft": "{mc_dep}",
     "fabric-api": "*"
   }}
 }}""",
@@ -133,11 +131,8 @@ public class StbClientMod implements ClientModInitializer {
                 client.setScreen(new StbMenuScreen());
             }
             if (client.player == null || client.world == null) return;
-            if (fullbright) {
-                try {
-                    Object opt = client.options.getClass().getMethod("getGamma").invoke(client.options);
-                    opt.getClass().getMethod("setValue", Object.class).invoke(opt, 10.0);
-                } catch (Throwable ignored) {}
+            if (fullbright && client.options.getGamma().getValue() < 10.0) {
+                client.options.getGamma().setValue(10.0);
             }
             CombatManager.tick(client);
         });
@@ -317,30 +312,14 @@ public class StbMenuScreen extends Screen {
     (src / "StbMenuScreen.java").write_text(screen_src, encoding="utf-8")
 
     print(f"[STB] Running gradle build for {target}...")
-    res = subprocess.run(
-        "gradle build --stacktrace --no-daemon",
-        shell=True,
-        cwd=root,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    if res.stdout:
-        print(res.stdout[-6000:])
-    if res.stderr:
-        print(res.stderr[-3000:])
-
+    res = subprocess.run("gradle build --stacktrace --no-daemon", shell=True, cwd=root, capture_output=True, text=True)
+    print((res.stdout or "")[-6000:])
+    print((res.stderr or "")[-3000:])
     if res.returncode != 0:
         raise SystemExit(f"[STB] Gradle failed for {target} with code {res.returncode}")
 
-    copied = False
-    libs_dir = root / "build/libs"
-    if libs_dir.exists():
-        for jar in libs_dir.glob("*.jar"):
-            if "sources" not in jar.name:
-                pathlib.Path(f"stb-client-{target}.jar").write_bytes(jar.read_bytes())
-                print(f"[STB] Saved stb-client-{target}.jar ({jar.stat().st_size} bytes)")
-                copied = True
-                break
-    if not copied:
-        raise SystemExit(f"[STB] No jar produced for {target}")
+    for jar in (root / "build/libs").glob("*.jar"):
+        if "sources" not in jar.name:
+            pathlib.Path(f"stb-client-{target}.jar").write_bytes(jar.read_bytes())
+            print(f"[STB] Saved stb-client-{target}.jar")
+            break
