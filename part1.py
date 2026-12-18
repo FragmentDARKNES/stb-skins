@@ -99,17 +99,19 @@ def install_stb_client(ver, mods_dir, cb=None):
     target = "1.19.4" if str(ver).startswith("1.19") else "1.21.11"
     fname = f"stb-client-{target}.jar"
     dst = mods_dir / fname
-    if not dst.exists():
-        if cb: cb(f"Качаю STB Client ({target})...")
-        for url in (SITE + fname, RAW + fname):
-            try:
-                r = requests.get(url, timeout=25)
-                if r.status_code == 200 and len(r.content) > 1000:
-                    dst.write_bytes(r.content)
-                    break
-            except Exception:
-                pass
-    return dst
+    if dst.exists() and dst.stat().st_size > 1000:
+        return dst
+    if cb:
+        cb(f"Качаю STB Client ({target})...")
+    for url in (SITE + fname, RAW + fname):
+        try:
+            r = requests.get(url, timeout=30)
+            if r.status_code == 200 and len(r.content) > 1000 and r.content[:2] == b"PK":
+                dst.write_bytes(r.content)
+                return dst
+        except Exception:
+            pass
+    raise RuntimeError(f"Не удалось скачать {fname}! Проверь, что мод собран в GitHub Actions.")
 
 def install_skins(nick="ol1ve_kill"):
     mods, csl = Path(MC_DIR) / "mods", Path(MC_DIR) / "CustomSkinLoader"
@@ -290,7 +292,6 @@ class Skin3D:
         self._add_cosmetic(items, draw)
 
         if flags.get("particles", True):
-            # 220 маленьких частиц-крестиков по 4 скрещённым спиралям ("на крест")
             for k in range(220):
                 strand = k % 4
                 ang = k * 0.18 + self.t * 2.1 + strand * (math.pi / 2)
