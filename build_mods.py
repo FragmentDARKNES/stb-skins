@@ -1,13 +1,14 @@
 import pathlib
+import shutil
 import subprocess
 
-target = "1.19.4"
 build_ver = "1.19.4"
 yarn_ver = "1.19.4+build.2"
 loader_ver = "0.14.24"
 api_ver = "0.87.2+1.19.4"
+loom_ver = "1.2-SNAPSHOT"
 
-root = pathlib.Path(f"mod_{target}")
+root = pathlib.Path("mod_1.19.4")
 src = root / "src/main/java/ru/stb/client"
 res = root / "src/main/resources"
 src.mkdir(parents=True, exist_ok=True)
@@ -25,7 +26,7 @@ rootProject.name = 'stb-client-1.19.4'
 (root / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n", encoding="utf-8")
 
 (root / "build.gradle").write_text(f"""plugins {{
-    id 'fabric-loom' version '1.7-SNAPSHOT'
+    id 'fabric-loom' version '{loom_ver}'
     id 'maven-publish'
 }}
 version = '1.0.0'
@@ -236,12 +237,23 @@ public class StbMenuScreen extends Screen {
 }
 """, encoding="utf-8")
 
-print("[STB] Running gradle build for 1.19.4...")
-res = subprocess.run("gradle build --stacktrace --no-daemon", shell=True, cwd=root, capture_output=True, text=True)
-print((res.stdout or "")[-6000:])
-print((res.stderr or "")[-3000:])
+gradle_cmd = shutil.which("gradle") or "gradle"
+print(f"[STB] Using gradle: {gradle_cmd}")
+res = subprocess.run(f'"{gradle_cmd}" build --no-daemon', shell=True, cwd=root, capture_output=True, text=True)
+out = (res.stdout or "") + "\n" + (res.stderr or "")
+lines = out.splitlines()
+
+print("=== FIRST 80 LINES ===")
+print("\n".join(lines[:80]))
+
+print("=== ERROR SUMMARY ===")
+for i, l in enumerate(lines):
+    if "What went wrong:" in l or "FAILURE:" in l or "Could not" in l or "error:" in l.lower():
+        print("\n".join(lines[max(0, i - 2):i + 25]))
+        break
+
 if res.returncode != 0:
-    raise SystemExit(f"[STB] Gradle failed for 1.19.4 with code {res.returncode}")
+    raise SystemExit(f"[STB] Gradle failed with code {res.returncode}")
 
 for jar in (root / "build/libs").glob("*.jar"):
     if "sources" not in jar.name:
