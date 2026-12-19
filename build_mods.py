@@ -39,10 +39,8 @@ for cfg in TARGETS:
 
     root = pathlib.Path(f"mod_{target}")
     src = root / "src/main/java/ru/stb/client"
-    mix = root / "src/main/java/ru/stb/client/mixin"
     res = root / "src/main/resources"
     src.mkdir(parents=True, exist_ok=True)
-    mix.mkdir(parents=True, exist_ok=True)
     res.mkdir(parents=True, exist_ok=True)
 
     (root / "settings.gradle").write_text(
@@ -55,7 +53,10 @@ for cfg in TARGETS:
         f"rootProject.name = 'stb-client-{target}'\n",
         encoding="utf-8",
     )
-    (root / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n", encoding="utf-8")
+    (root / "gradle.properties").write_text(
+        "org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n",
+        encoding="utf-8",
+    )
     (root / "build.gradle").write_text(
         f"""plugins {{
     id 'fabric-loom' version '{cfg["loom"]}'
@@ -90,7 +91,6 @@ java {{
   "name": "STB Client",
   "environment": "client",
   "entrypoints": {{ "client": ["ru.stb.client.StbClientMod"] }},
-  "mixins": ["stbclient.mixins.json"],
   "depends": {{
     "fabricloader": ">={cfg["loader"]}",
     "minecraft": "{cfg["mc_dep"]}",
@@ -100,25 +100,11 @@ java {{
         encoding="utf-8",
     )
 
-    (res / "stbclient.mixins.json").write_text(
-        f"""{{
-  "required": true,
-  "package": "ru.stb.client.mixin",
-  "compatibilityLevel": "JAVA_{cfg["java"]}",
-  "client": ["BlockRenderManagerMixin", "HeldItemRendererMixin"],
-  "injectors": {{ "defaultRequire": 1 }}
-}}""",
-        encoding="utf-8",
-    )
-
     (src / "StbClientMod.java").write_text("""package ru.stb.client;
 
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.minecraft.block.BlockState;
-import net.minecraft.block.Blocks;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import org.lwjgl.glfw.GLFW;
@@ -159,7 +145,7 @@ public class StbClientMod implements ClientModInitializer {
             while (openMenu.wasPressed() && client.currentScreen == null) {
                 client.setScreen(new StbMenuScreen());
             }
-            while (keyClickTP.wasPressed() && client.currentScreen == null) {
+            while (keyClickTP.wasPressed() && client.currentScreen == null && clicktp) {
                 CombatManager.clickTP(client);
             }
             while (keyXRay.wasPressed()) {
@@ -174,19 +160,6 @@ public class StbClientMod implements ClientModInitializer {
             }
             CombatManager.tick(client);
         });
-
-        VisualManager.register();
-    }
-
-    public static boolean isOre(BlockState state) {
-        return state.isOf(Blocks.IRON_ORE) || state.isOf(Blocks.DEEPSLATE_IRON_ORE)
-            || state.isOf(Blocks.GOLD_ORE) || state.isOf(Blocks.DEEPSLATE_GOLD_ORE)
-            || state.isOf(Blocks.DIAMOND_ORE) || state.isOf(Blocks.DEEPSLATE_DIAMOND_ORE)
-            || state.isOf(Blocks.COAL_ORE) || state.isOf(Blocks.DEEPSLATE_COAL_ORE)
-            || state.isOf(Blocks.REDSTONE_ORE) || state.isOf(Blocks.DEEPSLATE_REDSTONE_ORE)
-            || state.isOf(Blocks.LAPIS_ORE) || state.isOf(Blocks.DEEPSLATE_LAPIS_ORE)
-            || state.isOf(Blocks.EMERALD_ORE) || state.isOf(Blocks.DEEPSLATE_EMERALD_ORE)
-            || state.isOf(Blocks.COPPER_ORE) || state.isOf(Blocks.DEEPSLATE_COPPER_ORE);
     }
 }
 """, encoding="utf-8")
@@ -225,6 +198,7 @@ import net.minecraft.screen.slot.SlotActionType;
 
 public class CombatManager {
     public static void tick(MinecraftClient mc) {
+        if (mc.player == null || mc.world == null) return;
         if (!StbConfig.unlocked && !StbClientMod.aimbot) return;
 
         LivingEntity target = null;
@@ -258,7 +232,10 @@ public class CombatManager {
         if (StbClientMod.autototem && !mc.player.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
             for (int i = 0; i < 36; i++) {
                 if (mc.player.getInventory().getStack(i).isOf(Items.TOTEM_OF_UNDYING)) {
-                    mc.interactionManager.clickSlot(mc.player.playerScreenHandler.syncId, i, 40, SlotActionType.SWAP, mc.player);
+                    mc.interactionManager.clickSlot(
+                        mc.player.playerScreenHandler.syncId, i, 40,
+                        SlotActionType.SWAP, mc.player
+                    );
                     break;
                 }
             }
@@ -275,205 +252,6 @@ public class CombatManager {
     }
 }
 """, encoding="utf-8")
-
-    (mix / "BlockRenderManagerMixin.java").write_text("""package ru.stb.client.mixin;
-
-import net.minecraft.block.BlockState;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.block.BlockRenderManager;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.BlockPos;
-import net.minecraft.util.math.random.Random;
-import net.minecraft.world.BlockView;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import ru.stb.client.StbClientMod;
-
-@Mixin(BlockRenderManager.class)
-public class BlockRenderManagerMixin {
-    @Inject(method = "renderBlock", at = @At("HEAD"), cancellable = true)
-    private void stbRenderBlock(BlockState state, BlockPos pos, BlockView world, MatrixStack matrices,
-                                VertexConsumer vertexConsumer, boolean cull, Random random, CallbackInfo ci) {
-        if (StbClientMod.xray && !StbClientMod.isOre(state)) {
-            ci.cancel();
-        }
-    }
-}
-""", encoding="utf-8")
-
-    (mix / "HeldItemRendererMixin.java").write_text("""package ru.stb.client.mixin;
-
-import net.minecraft.client.network.AbstractClientPlayerEntity;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.render.item.HeldItemRenderer;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.item.ItemStack;
-import net.minecraft.util.Hand;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import ru.stb.client.StbClientMod;
-
-@Mixin(HeldItemRenderer.class)
-public class HeldItemRendererMixin {
-    @Inject(method = "renderFirstPersonItem", at = @At("HEAD"))
-    private void stbRenderHand(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
-                               float swingProgress, ItemStack item, float equipProgress,
-                               MatrixStack matrices, VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
-        if (StbClientMod.customHand && hand == Hand.MAIN_HAND) {
-            matrices.translate(StbClientMod.handX, StbClientMod.handY, StbClientMod.handZ);
-            matrices.scale(StbClientMod.handScale, StbClientMod.handScale, StbClientMod.handScale);
-        }
-    }
-}
-""", encoding="utf-8")
-
-    if target.startswith("1.19"):
-        visual_src = """package ru.stb.client;
-
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.Vec3d;
-
-public class VisualManager {
-    public static void register() {
-        WorldRenderEvents.LAST.register(context -> {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.player == null) return;
-            if (!StbClientMod.effect && !StbClientMod.trail && !StbClientMod.triangle && !StbClientMod.customSword) return;
-            MatrixStack matrices = context.matrixStack();
-            VertexConsumerProvider.Immediate consumers = context.consumers();
-            if (consumers == null) return;
-            VertexConsumer vc = consumers.getBuffer(RenderLayer.getLines());
-            Vec3d cam = context.camera().getPos();
-
-            if (StbClientMod.effect) {
-                for (int i = 0; i < 64; i++) {
-                    double a1 = i * Math.PI * 2 / 64;
-                    double a2 = (i + 1) * Math.PI * 2 / 64;
-                    double r = 3.0;
-                    double x1 = mc.player.getX() + Math.cos(a1) * r - cam.x;
-                    double z1 = mc.player.getZ() + Math.sin(a1) * r - cam.z;
-                    double x2 = mc.player.getX() + Math.cos(a2) * r - cam.x;
-                    double z2 = mc.player.getZ() + Math.sin(a2) * r - cam.z;
-                    double y = mc.player.getY() + 0.1 - cam.y;
-                    vc.vertex(matrices.peek().getPositionMatrix(), (float)x1, (float)y, (float)z1).color(46, 204, 113, 255).next();
-                    vc.vertex(matrices.peek().getPositionMatrix(), (float)x2, (float)y, (float)z2).color(46, 204, 113, 255).next();
-                }
-            }
-
-            if (StbClientMod.trail) {
-                double y = mc.player.getY() + 0.05 - cam.y;
-                double x = mc.player.getX() - cam.x;
-                double z = mc.player.getZ() - cam.z;
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.2), (float)y, (float)z).color(118, 255, 3, 200).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x + 0.2), (float)y, (float)z).color(118, 255, 3, 200).next();
-            }
-
-            if (StbClientMod.triangle) {
-                double y = mc.player.getY() + 2.2 - cam.y;
-                double x = mc.player.getX() - cam.x;
-                double z = mc.player.getZ() - cam.z;
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.6), (float)y, (float)z).color(0, 230, 118, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x + 0.6), (float)y, (float)z).color(0, 230, 118, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)(y + 0.8), (float)z).color(0, 230, 118, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.6), (float)y, (float)z).color(0, 230, 118, 255).next();
-            }
-
-            if (StbClientMod.customSword) {
-                double y = mc.player.getY() + 1.9 - cam.y;
-                double x = mc.player.getX() - cam.x;
-                double z = mc.player.getZ() - cam.z;
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)y, (float)(z - 0.1)).color(118, 255, 3, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)(y + 1.0), (float)(z - 0.1)).color(118, 255, 3, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.3), (float)(y + 0.2), (float)(z - 0.1)).color(46, 204, 113, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)(y + 0.2), (float)(z - 0.1)).color(46, 204, 113, 255).next();
-            }
-
-            consumers.draw();
-        });
-    }
-}
-"""
-    else:
-        visual_src = """package ru.stb.client;
-
-import net.fabricmc.fabric.api.client.rendering.v1.WorldRenderEvents;
-import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.render.RenderLayer;
-import net.minecraft.client.render.VertexConsumer;
-import net.minecraft.client.render.VertexConsumerProvider;
-import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.util.math.Vec3d;
-
-public class VisualManager {
-    public static void register() {
-        WorldRenderEvents.LAST.register(context -> {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.player == null) return;
-            if (!StbClientMod.effect && !StbClientMod.trail && !StbClientMod.triangle && !StbClientMod.customSword) return;
-            MatrixStack matrices = context.matrixStack();
-            VertexConsumerProvider.Immediate consumers = context.consumers();
-            if (consumers == null) return;
-            VertexConsumer vc = consumers.getBuffer(RenderLayer.getLines());
-            Vec3d cam = context.camera().getPos();
-
-            if (StbClientMod.effect) {
-                for (int i = 0; i < 64; i++) {
-                    double a1 = i * Math.PI * 2 / 64;
-                    double a2 = (i + 1) * Math.PI * 2 / 64;
-                    double r = 3.0;
-                    double x1 = mc.player.getX() + Math.cos(a1) * r - cam.x;
-                    double z1 = mc.player.getZ() + Math.sin(a1) * r - cam.z;
-                    double x2 = mc.player.getX() + Math.cos(a2) * r - cam.x;
-                    double z2 = mc.player.getZ() + Math.sin(a2) * r - cam.z;
-                    double y = mc.player.getY() + 0.1 - cam.y;
-                    vc.vertex(matrices.peek().getPositionMatrix(), (float)x1, (float)y, (float)z1).color(46, 204, 113, 255).next();
-                    vc.vertex(matrices.peek().getPositionMatrix(), (float)x2, (float)y, (float)z2).color(46, 204, 113, 255).next();
-                }
-            }
-
-            if (StbClientMod.trail) {
-                double y = mc.player.getY() + 0.05 - cam.y;
-                double x = mc.player.getX() - cam.x;
-                double z = mc.player.getZ() - cam.z;
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.2), (float)y, (float)z).color(118, 255, 3, 200).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x + 0.2), (float)y, (float)z).color(118, 255, 3, 200).next();
-            }
-
-            if (StbClientMod.triangle) {
-                double y = mc.player.getY() + 2.2 - cam.y;
-                double x = mc.player.getX() - cam.x;
-                double z = mc.player.getZ() - cam.z;
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.6), (float)y, (float)z).color(0, 230, 118, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x + 0.6), (float)y, (float)z).color(0, 230, 118, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)(y + 0.8), (float)z).color(0, 230, 118, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.6), (floa).color(0, 230, 118, 255).next();
-            }
-
-            if (StbClientMod.customSword) {
-                double y = mc.player.getY() + 1.9 - cam.y;
-                double x = mc.player.getX() - cam.x;
-                double z = mc.player.getZ() - cam.z;
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)y, (float)(z - 0.1)).color(118, 255, 3, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)(y + 1.0), (float)(z - 0.1)).color(118, 255, 3, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)(x - 0.3), (float)(y + 0.2), (float)(z - 0.1)).color(46, 204, 113, 255).next();
-                vc.vertex(matrices.peek().getPositionMatrix(), (float)x, (float)(y + 0.2), (float)(z - 0.1)).color(46, 204, 113, 255).next();
-            }
-
-            consumers.draw();
-        });
-    }
-}
-"""
-    (src / "VisualManager.java").write_text(visual_src, encoding="utf-8")
 
     if target.startswith("1.19"):
         screen_src = """package ru.stb.client;
