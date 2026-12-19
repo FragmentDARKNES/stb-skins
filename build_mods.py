@@ -23,7 +23,9 @@ res.mkdir(parents=True, exist_ok=True)
 rootProject.name = 'stb-client-1.19.4'
 """, encoding="utf-8")
 
-(root / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n", encoding="utf-8")
+(root / "gradle.properties").write_text(
+    "org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n", encoding="utf-8"
+)
 
 (root / "build.gradle").write_text(f"""plugins {{
     id 'fabric-loom' version '{loom_ver}'
@@ -31,7 +33,6 @@ rootProject.name = 'stb-client-1.19.4'
 }}
 version = '1.0.0'
 group = 'ru.stb'
-base {{ archivesName = 'stb-client-1.19.4' }}
 repositories {{
     mavenCentral()
     maven {{ url = 'https://maven.fabricmc.net/' }}
@@ -226,7 +227,7 @@ public class StbMenuScreen extends Screen {
     public void render(MatrixStack ms, int mx, int my, float d) {
         this.renderBackground(ms);
         fill(ms, width / 2 - 135, height / 2 - 165, width / 2 + 135, height / 2 + 180, 0xD0050806);
-        drawCenteredText(ms, this.textRenderer, "SANTA BARBARA #STB", width / 2, height / 2 - 158, 0xFF2ECC71);
+        drawCenteredText(ms, this.textRenderer, Text.literal("SANTA BARBARA #STB"), width / 2, height / 2 - 158, 0xFF2ECC71);
         super.render(ms, mx, my, d);
     }
 
@@ -243,16 +244,17 @@ res = subprocess.run(f'"{gradle_cmd}" build --no-daemon', shell=True, cwd=root, 
 out = (res.stdout or "") + "\n" + (res.stderr or "")
 lines = out.splitlines()
 
-print("=== FIRST 80 LINES ===")
-print("\n".join(lines[:80]))
-
-print("=== ERROR SUMMARY ===")
+print("=== COMPILER ERRORS ===")
+found_err = False
 for i, l in enumerate(lines):
-    if "What went wrong:" in l or "FAILURE:" in l or "Could not" in l or "error:" in l.lower():
-        print("\n".join(lines[max(0, i - 2):i + 25]))
-        break
+    if "error:" in l.lower() or "Compilation failed" in l:
+        print("\n".join(lines[max(0, i - 2):i + 8]))
+        print("---")
+        found_err = True
 
 if res.returncode != 0:
+    if not found_err:
+        print("\n".join(lines[:100]))
     raise SystemExit(f"[STB] Gradle failed with code {res.returncode}")
 
 for jar in (root / "build/libs").glob("*.jar"):
