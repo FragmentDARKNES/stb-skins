@@ -111,7 +111,7 @@ def install_stb_client(ver, mods_dir, cb=None):
                 return dst
         except Exception:
             pass
-    raise RuntimeError(f"Не удалось скачать {fname}! Проверь, что мод собран в GitHub Actions.")
+    raise RuntimeError(f"Не удалось скачать {fname}! Проверь сборку мода в Actions.")
 
 def install_skins(nick="ol1ve_kill"):
     mods, csl = Path(MC_DIR) / "mods", Path(MC_DIR) / "CustomSkinLoader"
@@ -242,12 +242,22 @@ class Skin3D:
             self.yaw += 0.032
         self.t += 0.07
 
-        img = self.bg.copy()
+        img = Image.new("RGBA", (170, 215), (4, 8, 5, 255))
         draw = ImageDraw.Draw(img, "RGBA")
+
+        for y in range(215):
+            t = y / 215.0
+            r = int(4 + 12 * t)
+            g = int(10 + 30 * t)
+            b = int(6 + 16 * t)
+            draw.line((0, y, 170, y), fill=(r, g, b, 255))
+
+        draw.rounded_rectangle((2, 2, 167, 212), radius=10, outline=(46, 204, 113, 140), width=1)
+
         if flags.get("glow", True):
             for r in range(150, 40, -20):
-                a = max(0, 12 - (150 - r) // 12)
-                draw.ellipse((85 - r//2, 105 - r//2, 85 + r//2, 105 + r//2), fill=(20, 90, 45, a))
+                a = max(0, 14 - (150 - r) // 12)
+                draw.ellipse((85 - r//2, 105 - r//2, 85 + r//2, 105 + r//2), fill=(20, 110, 55, a))
 
         tex = self.texture
         items = []
@@ -291,29 +301,10 @@ class Skin3D:
 
         self._add_cosmetic(items, draw)
 
-        if flags.get("particles", True):
-            for k in range(220):
-                strand = k % 4
-                ang = k * 0.18 + self.t * 2.1 + strand * (math.pi / 2)
-                y = -2 + (k / 219.0) * 40
-                rad = 13.2 + 2.2 * math.sin(k * 0.25 + self.t * 2.4 + strand)
-                vx, vz = rad * math.cos(ang), rad * math.sin(ang)
-                rx, ry, rz = self.rot(vx, y, vz, self.yaw, self.pitch)
-                sx, sy, sz = self.proj(rx, ry, rz)
-                r_px = max(1.0, 1.9 * (210.0 / (210.0 + rz)))
-                col = (118, 255, 3, 255) if k % 3 == 0 else ((46, 204, 113, 235) if k % 3 == 1 else (0, 210, 100, 210))
-                items.append((sz, "cross", (sx, sy, r_px), col))
-
         items.sort(key=lambda x: x[0], reverse=True)
         for _, typ, data, col in items:
             if typ == "poly":
                 draw.polygon(data, fill=col, outline=col)
-            elif typ == "cross":
-                x, y, r = data
-                w = max(1, int(round(r * 0.75)))
-                draw.line((x - r*1.5, y, x + r*1.5, y), fill=col, width=w)
-                draw.line((x, y - r*1.5, x, y + r*1.5), fill=col, width=w)
-                draw.rectangle((x - r*0.4, y - r*0.4, x + r*0.4, y + r*0.4), fill=(210, 255, 140, 255))
 
         if flags.get("scan", True):
             sy = int((self.t * 55) % 215)
