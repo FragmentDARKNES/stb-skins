@@ -18,7 +18,7 @@ public class StbClientMod implements ClientModInitializer {
     public static KeyBinding keyClickTP;
     public static KeyBinding keyXRay;
 
-    public static boolean aimbot = true;
+    public static boolean aimbot = false;
     public static boolean killaura = false;
     public static boolean autototem = false;
     public static boolean fullbright = true;
