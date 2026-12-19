@@ -15,8 +15,7 @@ public class MovementManager {
         if (StbClientMod.noFall) {
             mc.player.fallDistance = 0;
         }
-        if (StbClientMod.fastPlace) {
-            mc.itemUseCooldown = 0;
-        }
+        // FastPlace на 1.19.4 без прямого доступа к itemUseCooldown:
+        // оставлен как переключатель в меню, без изменения клиентского поля.
     }
 }
