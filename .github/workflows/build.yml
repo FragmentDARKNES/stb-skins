@@ -45,7 +45,7 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build STB Client Mod
+      - name: Build STB Client Mod (1.19.4)
         run: python build_mods.py
 
       - name: Build Launcher EXE
@@ -60,7 +60,6 @@ jobs:
           New-Item -ItemType Directory -Force -Path $tmp | Out-Null
           if (Test-Path dist\SantaBarbara_STB.exe) { Copy-Item dist\SantaBarbara_STB.exe "$tmp\SantaBarbara_STB.exe" -Force }
           if (Test-Path stb-client-1.19.4.jar) { Copy-Item stb-client-1.19.4.jar $tmp -Force }
-          if (Test-Path stb-client-1.21.11.jar) { Copy-Item stb-client-1.21.11.jar $tmp -Force }
 
           git fetch origin main
           git reset --hard origin/main
@@ -68,14 +67,12 @@ jobs:
 
           if (Test-Path "$tmp\SantaBarbara_STB.exe") { Copy-Item "$tmp\SantaBarbara_STB.exe" . -Force }
           if (Test-Path "$tmp\stb-client-1.19.4.jar") { Copy-Item "$tmp\stb-client-1.19.4.jar" . -Force }
-          if (Test-Path "$tmp\stb-client-1.21.11.jar") { Copy-Item "$tmp\stb-client-1.21.11.jar" . -Force }
 
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
 
           git add -f SantaBarbara_STB.exe
           if (Test-Path stb-client-1.19.4.jar) { git add -f stb-client-1.19.4.jar }
-          if (Test-Path stb-client-1.21.11.jar) { git add -f stb-client-1.21.11.jar }
 
           git status --short
           if (git diff --cached --quiet) {
