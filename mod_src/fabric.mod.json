@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "stbclient",
+  "version": "1.0.0",
+  "name": "STB Client",
+  "environment": "client",
+  "entrypoints": { "client": ["ru.stb.client.StbClientMod"] },
+  "mixins": ["stbclient.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.14.24",
+    "minecraft": "~1.19.4",
+    "fabric-api": "*"
+  }
+}
