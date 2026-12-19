@@ -23,9 +23,7 @@ res.mkdir(parents=True, exist_ok=True)
 rootProject.name = 'stb-client-1.19.4'
 """, encoding="utf-8")
 
-(root / "gradle.properties").write_text(
-    "org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n", encoding="utf-8"
-)
+(root / "gradle.properties").write_text("org.gradle.jvmargs=-Xmx2G\norg.gradle.daemon=false\n", encoding="utf-8")
 
 (root / "build.gradle").write_text(f"""plugins {{
     id 'fabric-loom' version '{loom_ver}'
@@ -135,6 +133,7 @@ public class StbConfig {
 (src / "CombatManager.java").write_text("""package ru.stb.client;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.item.Items;
@@ -148,11 +147,13 @@ public class CombatManager {
 
         LivingEntity target = null;
         double best = 5.0;
-        for (var e : mc.world.getEntities()) {
-            if (e instanceof LivingEntity le && le != mc.player && le.isAlive()
-                    && !(le instanceof PlayerEntity pe && pe.isCreative())) {
-                double d = mc.player.distanceTo(le);
-                if (d < best) { best = d; target = le; }
+        for (Entity e : mc.world.getEntities()) {
+            if (e instanceof LivingEntity) {
+                LivingEntity le = (LivingEntity) e;
+                if (le != mc.player && le.isAlive() && !(le instanceof PlayerEntity && ((PlayerEntity) le).isCreative())) {
+                    double d = mc.player.distanceTo(le);
+                    if (d < best) { best = d; target = le; }
+                }
             }
         }
 
@@ -207,27 +208,27 @@ public class StbMenuScreen extends Screen {
         int y = this.height / 2 - 150;
         int h = 18, w = 230, gap = 3;
 
-        addDrawableChild(ButtonWidget.builder(Text.literal("Aimbot: " + (StbClientMod.aimbot ? "ON" : "OFF")), b -> StbClientMod.aimbot = !StbClientMod.aimbot).dimensions(x, y, w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("KillAura: " + (StbClientMod.killaura ? "ON" : "OFF")), b -> StbClientMod.killaura = !StbClientMod.killaura).dimensions(x, y + (h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("AutoTotem: " + (StbClientMod.autototem ? "ON" : "OFF")), b -> StbClientMod.autototem = !StbClientMod.autototem).dimensions(x, y + 2*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Fullbright: " + (StbClientMod.fullbright ? "ON" : "OFF")), b -> StbClientMod.fullbright = !StbClientMod.fullbright).dimensions(x, y + 3*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("X-Ray: " + (StbClientMod.xray ? "ON" : "OFF")), b -> StbClientMod.xray = !StbClientMod.xray).dimensions(x, y + 4*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("ClickTP: " + (StbClientMod.clicktp ? "ON" : "OFF")), b -> StbClientMod.clicktp = !StbClientMod.clicktp).dimensions(x, y + 5*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("CustomHand: " + (StbClientMod.customHand ? "ON" : "OFF")), b -> StbClientMod.customHand = !StbClientMod.customHand).dimensions(x, y + 6*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Hand Scale +"), b -> StbClientMod.handScale += 0.1f).dimensions(x, y + 7*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Hand Scale -"), b -> StbClientMod.handScale = Math.max(0.1f, StbClientMod.handScale - 0.1f)).dimensions(x, y + 8*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("CustomSword: " + (StbClientMod.customSword ? "ON" : "OFF")), b -> StbClientMod.customSword = !StbClientMod.customSword).dimensions(x, y + 9*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Effect: " + (StbClientMod.effect ? "ON" : "OFF")), b -> StbClientMod.effect = !StbClientMod.effect).dimensions(x, y + 10*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Trail: " + (StbClientMod.trail ? "ON" : "OFF")), b -> StbClientMod.trail = !StbClientMod.trail).dimensions(x, y + 11*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Triangle: " + (StbClientMod.triangle ? "ON" : "OFF")), b -> StbClientMod.triangle = !StbClientMod.triangle).dimensions(x, y + 12*(h + gap), w, h).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Закрыть [Right Shift]"), b -> this.close()).dimensions(x, y + 13*(h + gap), w, h).build());
+        addDrawableChild(new ButtonWidget(x, y, w, h, Text.literal("Aimbot: " + (StbClientMod.aimbot ? "ON" : "OFF")), b -> { StbClientMod.aimbot = !StbClientMod.aimbot; }));
+        addDrawableChild(new ButtonWidget(x, y + (h + gap), w, h, Text.literal("KillAura: " + (StbClientMod.killaura ? "ON" : "OFF")), b -> { StbClientMod.killaura = !StbClientMod.killaura; }));
+        addDrawableChild(new ButtonWidget(x, y + 2*(h + gap), w, h, Text.literal("AutoTotem: " + (StbClientMod.autototem ? "ON" : "OFF")), b -> { StbClientMod.autototem = !StbClientMod.autototem; }));
+        addDrawableChild(new ButtonWidget(x, y + 3*(h + gap), w, h, Text.literal("Fullbright: " + (StbClientMod.fullbright ? "ON" : "OFF")), b -> { StbClientMod.fullbright = !StbClientMod.fullbright; }));
+        addDrawableChild(new ButtonWidget(x, y + 4*(h + gap), w, h, Text.literal("X-Ray: " + (StbClientMod.xray ? "ON" : "OFF")), b -> { StbClientMod.xray = !StbClientMod.xray; }));
+        addDrawableChild(new ButtonWidget(x, y + 5*(h + gap), w, h, Text.literal("ClickTP: " + (StbClientMod.clicktp ? "ON" : "OFF")), b -> { StbClientMod.clicktp = !StbClientMod.clicktp; }));
+        addDrawableChild(new ButtonWidget(x, y + 6*(h + gap), w, h, Text.literal("CustomHand: " + (StbClientMod.customHand ? "ON" : "OFF")), b -> { StbClientMod.customHand = !StbClientMod.customHand; }));
+        addDrawableChild(new ButtonWidget(x, y + 7*(h + gap), w, h, Text.literal("Hand Scale +"), b -> { StbClientMod.handScale += 0.1f; }));
+        addDrawableChild(new ButtonWidget(x, y + 8*(h + gap), w, h, Text.literal("Hand Scale -"), b -> { StbClientMod.handScale = Math.max(0.1f, StbClientMod.handScale - 0.1f); }));
+        addDrawableChild(new ButtonWidget(x, y + 9*(h + gap), w, h, Text.literal("CustomSword: " + (StbClientMod.customSword ? "ON" : "OFF")), b -> { StbClientMod.customSword = !StbClientMod.customSword; }));
+        addDrawableChild(new ButtonWidget(x, y + 10*(h + gap), w, h, Text.literal("Effect: " + (StbClientMod.effect ? "ON" : "OFF")), b -> { StbClientMod.effect = !StbClientMod.effect; }));
+        addDrawableChild(new ButtonWidget(x, y + 11*(h + gap), w, h, Text.literal("Trail: " + (StbClientMod.trail ? "ON" : "OFF")), b -> { StbClientMod.trail = !StbClientMod.trail; }));
+        addDrawableChild(new ButtonWidget(x, y + 12*(h + gap), w, h, Text.literal("Triangle: " + (StbClientMod.triangle ? "ON" : "OFF")), b -> { StbClientMod.triangle = !StbClientMod.triangle; }));
+        addDrawableChild(new ButtonWidget(x, y + 13*(h + gap), w, h, Text.literal("Закрыть [Right Shift]"), b -> { this.close(); }));
     }
 
     @Override
     public void render(MatrixStack ms, int mx, int my, float d) {
         this.renderBackground(ms);
         fill(ms, width / 2 - 135, height / 2 - 165, width / 2 + 135, height / 2 + 180, 0xD0050806);
-        drawCenteredText(ms, this.textRenderer, Text.literal("SANTA BARBARA #STB"), width / 2, height / 2 - 158, 0xFF2ECC71);
+        this.textRenderer.drawWithShadow(ms, "SANTA BARBARA #STB", width / 2 - 60, height / 2 - 158, 0xFF2ECC71);
         super.render(ms, mx, my, d);
     }
 
@@ -245,16 +246,13 @@ out = (res.stdout or "") + "\n" + (res.stderr or "")
 lines = out.splitlines()
 
 print("=== COMPILER ERRORS ===")
-found_err = False
 for i, l in enumerate(lines):
     if "error:" in l.lower() or "Compilation failed" in l:
         print("\n".join(lines[max(0, i - 2):i + 8]))
         print("---")
-        found_err = True
 
 if res.returncode != 0:
-    if not found_err:
-        print("\n".join(lines[:100]))
+    print("\n".join(lines[:100]))
     raise SystemExit(f"[STB] Gradle failed with code {res.returncode}")
 
 for jar in (root / "build/libs").glob("*.jar"):
