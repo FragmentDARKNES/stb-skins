@@ -243,7 +243,6 @@ jobs:
 
           chk = subprocess.run([sys.executable, "-m", "py_compile", "launcher.py"], capture_output=True, text=True)
           if chk.returncode != 0:
-              print("=== ОШИБКА СИНТАКСИСА launcher.py ===")
               print(chk.stderr)
               raise SystemExit(1)
 
@@ -268,7 +267,7 @@ jobs:
               "launcher.py"
           ])
           if res.returncode != 0:
-              raise SystemExit("PyInstaller завершился с ошибкой!")
+              raise SystemExit("PyInstaller failed")
 
       - name: Save all binaries
         if: always()
@@ -290,6 +289,15 @@ jobs:
 
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
-          git add SantaBarbara_STB.exe stb-client-1.19.4.jar stb-client-1.21.11.jar 2>$null
-          git commit -m "Build STB binaries [skip ci]" || echo "No changes"
-          git push origin main
+
+          git add -f SantaBarbara_STB.exe
+          if (Test-Path stb-client-1.19.4.jar) { git add -f stb-client-1.19.4.jar }
+          if (Test-Path stb-client-1.21.11.jar) { git add -f stb-client-1.21.11.jar }
+
+          git status --short
+          if (git diff --cached --quiet) {
+            Write-Host "No staged changes"
+          } else {
+            git commit -m "Build STB binaries [skip ci]"
+            git push origin main
+          }
