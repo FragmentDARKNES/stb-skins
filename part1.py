@@ -1,4 +1,4 @@
-import hashlib, io, json, math, os, random, shutil, subprocess, sys, threading, uuid
+import hashlib, io, json, math, os, random, shutil, subprocess, sys, threading, time, uuid
 from pathlib import Path
 from tkinter import filedialog, messagebox
 import tkinter as tk
@@ -99,19 +99,23 @@ def install_stb_client(ver, mods_dir, cb=None):
     target = "1.19.4" if str(ver).startswith("1.19") else "1.21.11"
     fname = f"stb-client-{target}.jar"
     dst = mods_dir / fname
-    if dst.exists() and dst.stat().st_size > 1000:
-        return dst
     if cb:
-        cb(f"Качаю STB Client ({target})...")
-    for url in (SITE + fname, RAW + fname):
+        cb(f"Качаю свежий STB Client ({target})...")
+    ts = str(int(time.time()))
+    for url in (RAW + fname + "?t=" + ts, SITE + fname + "?t=" + ts):
         try:
             r = requests.get(url, timeout=30)
             if r.status_code == 200 and len(r.content) > 1000 and r.content[:2] == b"PK":
+                if dst.exists():
+                    try:
+                        dst.unlink()
+                    except Exception:
+                        pass
                 dst.write_bytes(r.content)
                 return dst
         except Exception:
             pass
-    raise RuntimeError(f"Не удалось скачать {fname}! Проверь сборку мода в Actions.")
+    raise RuntimeError(f"Не удалось скачать {fname}! Проверь, что мод собран в GitHub Actions.")
 
 def install_skins(nick="ol1ve_kill"):
     mods, csl = Path(MC_DIR) / "mods", Path(MC_DIR) / "CustomSkinLoader"
