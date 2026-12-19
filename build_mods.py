@@ -208,27 +208,26 @@ public class StbMenuScreen extends Screen {
         int y = this.height / 2 - 150;
         int h = 18, w = 230, gap = 3;
 
-        addDrawableChild(new ButtonWidget(x, y, w, h, Text.literal("Aimbot: " + (StbClientMod.aimbot ? "ON" : "OFF")), b -> { StbClientMod.aimbot = !StbClientMod.aimbot; }));
-        addDrawableChild(new ButtonWidget(x, y + (h + gap), w, h, Text.literal("KillAura: " + (StbClientMod.killaura ? "ON" : "OFF")), b -> { StbClientMod.killaura = !StbClientMod.killaura; }));
-        addDrawableChild(new ButtonWidget(x, y + 2*(h + gap), w, h, Text.literal("AutoTotem: " + (StbClientMod.autototem ? "ON" : "OFF")), b -> { StbClientMod.autototem = !StbClientMod.autototem; }));
-        addDrawableChild(new ButtonWidget(x, y + 3*(h + gap), w, h, Text.literal("Fullbright: " + (StbClientMod.fullbright ? "ON" : "OFF")), b -> { StbClientMod.fullbright = !StbClientMod.fullbright; }));
-        addDrawableChild(new ButtonWidget(x, y + 4*(h + gap), w, h, Text.literal("X-Ray: " + (StbClientMod.xray ? "ON" : "OFF")), b -> { StbClientMod.xray = !StbClientMod.xray; }));
-        addDrawableChild(new ButtonWidget(x, y + 5*(h + gap), w, h, Text.literal("ClickTP: " + (StbClientMod.clicktp ? "ON" : "OFF")), b -> { StbClientMod.clicktp = !StbClientMod.clicktp; }));
-        addDrawableChild(new ButtonWidget(x, y + 6*(h + gap), w, h, Text.literal("CustomHand: " + (StbClientMod.customHand ? "ON" : "OFF")), b -> { StbClientMod.customHand = !StbClientMod.customHand; }));
-        addDrawableChild(new ButtonWidget(x, y + 7*(h + gap), w, h, Text.literal("Hand Scale +"), b -> { StbClientMod.handScale += 0.1f; }));
-        addDrawableChild(new ButtonWidget(x, y + 8*(h + gap), w, h, Text.literal("Hand Scale -"), b -> { StbClientMod.handScale = Math.max(0.1f, StbClientMod.handScale - 0.1f); }));
-        addDrawableChild(new ButtonWidget(x, y + 9*(h + gap), w, h, Text.literal("CustomSword: " + (StbClientMod.customSword ? "ON" : "OFF")), b -> { StbClientMod.customSword = !StbClientMod.customSword; }));
-        addDrawableChild(new ButtonWidget(x, y + 10*(h + gap), w, h, Text.literal("Effect: " + (StbClientMod.effect ? "ON" : "OFF")), b -> { StbClientMod.effect = !StbClientMod.effect; }));
-        addDrawableChild(new ButtonWidget(x, y + 11*(h + gap), w, h, Text.literal("Trail: " + (StbClientMod.trail ? "ON" : "OFF")), b -> { StbClientMod.trail = !StbClientMod.trail; }));
-        addDrawableChild(new ButtonWidget(x, y + 12*(h + gap), w, h, Text.literal("Triangle: " + (StbClientMod.triangle ? "ON" : "OFF")), b -> { StbClientMod.triangle = !StbClientMod.triangle; }));
-        addDrawableChild(new ButtonWidget(x, y + 13*(h + gap), w, h, Text.literal("Закрыть [Right Shift]"), b -> { this.close(); }));
+        addDrawableChild(ButtonWidget.builder(Text.literal("Aimbot: " + (StbClientMod.aimbot ? "ON" : "OFF")), b -> { StbClientMod.aimbot = !StbClientMod.aimbot; }).dimensions(x, y, w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("KillAura: " + (StbClientMod.killaura ? "ON" : "OFF")), b -> { StbClientMod.killaura = !StbClientMod.killaura; }).dimensions(x, y + (h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("AutoTotem: " + (StbClientMod.autototem ? "ON" : "OFF")), b -> { StbClientMod.autototem = !StbClientMod.autototem; }).dimensions(x, y + 2*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Fullbright: " + (StbClientMod.fullbright ? "ON" : "OFF")), b -> { StbClientMod.fullbright = !StbClientMod.fullbright; }).dimensions(x, y + 3*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("X-Ray: " + (StbClientMod.xray ? "ON" : "OFF")), b -> { StbClientMod.xray = !StbClientMod.xray; }).dimensions(x, y + 4*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("ClickTP: " + (StbClientMod.clicktp ? "ON" : "OFF")), b -> { StbClientMod.clicktp = !StbClientMod.clicktp; }).dimensions(x, y + 5*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("CustomHand: " + (StbClientMod.customHand ? "ON" : "OFF")), b -> { StbClientMod.customHand = !StbClientMod.customHand; }).dimensions(x, y + 6*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Hand Scale +"), b -> { StbClientMod.handScale += 0.1f; }).dimensions(x, y + 7*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Hand Scale -"), b -> { StbClientMod.handScale = Math.max(0.1f, StbClientMod.handScale - 0.1f); }).dimensions(x, y + 8*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("CustomSword: " + (StbClientMod.customSword ? "ON" : "OFF")), b -> { StbClientMod.customSword = !StbClientMod.customSword; }).dimensions(x, y + 9*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Effect: " + (StbClientMod.effect ? "ON" : "OFF")), b -> { StbClientMod.effect = !StbClientMod.effect; }).dimensions(x, y + 10*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Trail: " + (StbClientMod.trail ? "ON" : "OFF")), b -> { StbClientMod.trail = !StbClientMod.trail; }).dimensions(x, y + 11*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Triangle: " + (StbClientMod.triangle ? "ON" : "OFF")), b -> { StbClientMod.triangle = !StbClientMod.triangle; }).dimensions(x, y + 12*(h + gap), w, h).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Закрыть [Right Shift]"), b -> { this.close(); }).dimensions(x, y + 13*(h + gap), w, h).build());
     }
 
     @Override
     public void render(MatrixStack ms, int mx, int my, float d) {
         this.renderBackground(ms);
-        fill(ms, width / 2 - 135, height / 2 - 165, width / 2 + 135, height / 2 + 180, 0xD0050806);
-        this.textRenderer.drawWithShadow(ms, "SANTA BARBARA #STB", width / 2 - 60, height / 2 - 158, 0xFF2ECC71);
+        this.textRenderer.drawWithShadow(ms, Text.literal("SANTA BARBARA #STB"), (float)(width / 2 - 60), (float)(height / 2 - 158), 0xFF2ECC71);
         super.render(ms, mx, my, d);
     }
 
