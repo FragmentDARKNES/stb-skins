@@ -3,7 +3,7 @@ class App(ctk.CTk):
         super().__init__()
         self.title("SANTA BARBARA #STB")
         self.geometry("980x660")
-        self.configure(fg_color="#060c08")
+        self.configure(fg_color="#07140c")
         self.resizable(False, False)
         self.phase = 0
         self.pulse_jar = None
@@ -11,11 +11,18 @@ class App(ctk.CTk):
         self.skin3d = Skin3D()
         self.anim_flags = {"matrix": True, "pulse": True, "spin": True, "particles": False, "glow": True, "scan": True}
 
+        self.bg_canvas = tk.Canvas(self, bg="#07140c", highlightthickness=0)
+        self.bg_canvas.place(x=0, y=0, relwidth=1, relheight=1)
+        self.bg_canvas.lower()
+
         self.profile = self.load_profile()
         self.coins = int(self.profile.get("coins", 20000))
         self.owned = set(self.profile.get("owned", ["Рамка Неон #STB"]))
         self.equipped = self.profile.get("equipped", "")
         self.skin3d.cosmetic = self.equipped
+
+        _v = self.get_vers()
+        self.selected_version = _v[0] if _v else "1.19.4"
 
         try:
             import ctypes
@@ -68,6 +75,7 @@ class App(ctk.CTk):
         self.nav = {}
         nav_list = [
             ("main", "▶  ГЛАВНАЯ"),
+            ("versions", "🧱  ВЕРСИИ"),
             ("clients", "⚡  КЛИЕНТЫ"),
             ("mods", "📦  МОДЫ"),
             ("files", "📁  ФАЙЛЫ"),
@@ -78,7 +86,7 @@ class App(ctk.CTk):
             ("april", "☠  1 АПРЕЛЯ"),
         ]
         for k, t in nav_list:
-            b = ctk.CTkButton(self.side, text=t, anchor="w", height=30, corner_radius=8, fg_color="transparent", hover_color="#12301d", text_color="#b8d8c2", font=ctk.CTkFont(size=11, weight="bold"), command=lambda x=k: self.go(x))
+            b = ctk.CTkButton(self.side, text=t, anchor="w", height=29, corner_radius=8, fg_color="transparent", hover_color="#12301d", text_color="#b8d8c2", font=ctk.CTkFont(size=11, weight="bold"), command=lambda x=k: self.go(x))
             b.pack(padx=12, pady=2, fill="x")
             self.nav[k] = b
 
@@ -98,6 +106,7 @@ class App(ctk.CTk):
         self.build_clients()
         self.build_mods()
         self.build_files()
+        self.build_versions()
         self.build_shop()
         self.build_cosmetics()
         self.build_anims()
@@ -180,14 +189,14 @@ class App(ctk.CTk):
         r = ctk.CTkFrame(p, fg_color="#0b1610", border_color="#1e8449", border_width=1, corner_radius=14)
         r.pack(side="left", fill="both", expand=True, padx=(6, 0))
         ctk.CTkLabel(r, text="БЫСТРЫЙ ЗАПУСК (ПИРАТКА)", text_color="#76ff03", font=ctk.CTkFont(family="Consolas", weight="bold")).pack(anchor="w", padx=16, pady=12)
-        ctk.CTkLabel(r, text="Версия Minecraft:", text_color="#9ed4ad").pack(anchor="w", padx=16)
-        vers = self.get_vers()
-        self.rel_combo = ctk.CTkComboBox(r, values=vers, height=34, fg_color="#050a06", border_color="#1e8449")
-        self.rel_combo.set(vers[0] if vers else "1.21.4")
-        self.rel_combo.pack(padx=16, pady=6, fill="x")
+
+        self.main_ver_lbl = ctk.CTkLabel(r, text=f"Версия Minecraft: {self.selected_version}", text_color="#76ff03", font=ctk.CTkFont(weight="bold"))
+        self.main_ver_lbl.pack(anchor="w", padx=16, pady=(6, 0))
+        ctk.CTkButton(r, text="Выбрать версию →", height=30, corner_radius=8, fg_color="#102a18", hover_color="#1e8449", command=lambda: self.go("versions")).pack(anchor="w", padx=16, pady=6)
+
         self.opt_var = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(r, text="Оптимизация (Fabric + Sodium/Lithium)", variable=self.opt_var, text_color="#9ed4ad").pack(anchor="w", padx=16, pady=8)
-        ctk.CTkLabel(r, text="В лаунчере доступны: магазин, косметика, анимации,\nпромокод «чит», а также клиенты STB / Pojavly / Meteor / Pulse.\n\nМеню мода в игре: ПРАВЫЙ SHIFT.\nX-Ray: клавиша X. ClickTP: клавиша R.", text_color="#6b8f77", justify="left").pack(anchor="w", padx=16, pady=14)
+        ctk.CTkLabel(r, text="Доступно: магазин, косметика, анимации, промокод «чит»,\nклиенты STB / Pojavly / Meteor / Pulse.\n\nМеню мода в игре: ПРАВЫЙ SHIFT.\nX-Ray: X. ClickTP: R.", text_color="#6b8f77", justify="left").pack(anchor="w", padx=16, pady=14)
 
     def build_clients(self):
         p = ctk.CTkFrame(self.body, fg_color="#0b1610", border_color="#1e8449", border_width=1, corner_radius=14)
@@ -208,27 +217,26 @@ class App(ctk.CTk):
         self.cl_active_lbl = ctk.CTkLabel(p, text="Выбранный клиент: STB CLIENT", text_color="#76ff03", font=ctk.CTkFont(family="Consolas", size=12, weight="bold"))
         self.cl_active_lbl.pack(anchor="w", padx=16, pady=4)
 
-        ctk.CTkLabel(p, text="Версия Minecraft под клиент:", text_color="#9ed4ad").pack(anchor="w", padx=16, pady=(4, 0))
-        vers = [v for v in self.get_vers() if v.startswith(("1.21", "1.19.4", "1.20"))] or self.get_vers()
-        self.cl_ver = ctk.CTkComboBox(p, values=vers, height=34, fg_color="#050a06", border_color="#1e8449")
-        self.cl_ver.set("1.21.4" if "1.21.4" in vers else vers[0])
-        self.cl_ver.pack(padx=16, pady=6, fill="x")
+        self.cl_ver_lbl = ctk.CTkLabel(p, text=f"Версия Minecraft: {self.selected_version}", text_color="#76ff03", font=ctk.CTkFont(weight="bold"))
+        self.cl_ver_lbl.pack(anchor="w", padx=16, pady=4)
+        ctk.CTkButton(p, text="Выбрать версию →", height=28, corner_radius=8, fg_color="#102a18", command=lambda: self.go("versions")).pack(anchor="w", padx=16, pady=2)
+
         row_p = ctk.CTkFrame(p, fg_color="transparent")
         row_p.pack(padx=16, pady=6, fill="x")
         ctk.CTkButton(row_p, text="Выбрать JAR Pulse Visuals...", corner_radius=8, fg_color="#102a18", command=self.pick_jar).pack(side="left")
         self.pulse_lbl = ctk.CTkLabel(row_p, text="JAR не выбран", text_color="#6b8f77", font=ctk.CTkFont(size=11))
         self.pulse_lbl.pack(side="left", padx=10)
-        ctk.CTkLabel(p, text="Новые функции STB Client:\n• X-Ray (X) — показывает руды\n• ClickTP (R) — телепорт на блок под прицелом\n• CustomHand — двигает/масштабирует руку и предмет\n• CustomSword — 3D-меч STB\n• Effect / Trail / Triangle — круг, след и треугольник над головой", text_color="#8ab899", justify="left").pack(anchor="w", padx=16, pady=6)
+        ctk.CTkLabel(p, text="STB Client: X-Ray (X), ClickTP (R), CustomHand, CustomSword,\nEffect, Trail, Triangle, меню Right Shift.", text_color="#8ab899", justify="left").pack(anchor="w", padx=16, pady=6)
 
     def build_mods(self):
         p = ctk.CTkFrame(self.body, fg_color="transparent")
         self.pages["mods"] = p
+        self.mod_ver_lbl = ctk.CTkLabel(p, text=f"Версия для модов: {self.selected_version}", text_color="#76ff03", font=ctk.CTkFont(weight="bold"))
+        self.mod_ver_lbl.pack(anchor="w", padx=4, pady=(0, 4))
         top = ctk.CTkFrame(p, fg_color="#0b1610", border_color="#1e8449", border_width=1, corner_radius=12)
         top.pack(fill="x", pady=(0, 8))
         self.mq = ctk.CTkEntry(top, placeholder_text="Мод (sodium, iris, create...)", fg_color="#050a06", border_color="#1e8449")
         self.mq.pack(side="left", fill="x", expand=True, padx=10, pady=10)
-        self.mv = ctk.CTkComboBox(top, values=self.get_vers()[:15], width=105, fg_color="#050a06")
-        self.mv.pack(side="left", padx=6)
         ctk.CTkButton(top, text="🔍 Найти", width=90, corner_radius=8, fg_color="#1e8449", command=self.search_mods).pack(side="left", padx=10)
         self.mres = ctk.CTkScrollableFrame(p, fg_color="#08100a", border_color="#143d23", border_width=1, corner_radius=12)
         self.mres.pack(fill="both", expand=True)
@@ -248,6 +256,14 @@ class App(ctk.CTk):
         self.mlist = ctk.CTkScrollableFrame(cols, fg_color="#08100a", border_color="#143d23", border_width=1, corner_radius=12)
         self.mlist.pack(side="left", fill="both", expand=True, padx=(4, 0))
         self.ref_files()
+
+    def build_versions(self):
+        p = ctk.CTkFrame(self.body, fg_color="transparent")
+        self.pages["versions"] = p
+        ctk.CTkLabel(p, text="ВЫБОР ВЕРСИИ MINECRAFT (НОВЫЕ → СТАРЫЕ)", text_color="#76ff03", font=ctk.CTkFont(family="Consolas", size=13, weight="bold")).pack(anchor="w", padx=4, pady=(4, 6))
+        self.ver_scroll = ctk.CTkScrollableFrame(p, fg_color="#08100a", border_color="#143d23", border_width=1, corner_radius=12)
+        self.ver_scroll.pack(fill="both", expand=True)
+        self.ref_versions()
 
     def build_shop(self):
         p = ctk.CTkFrame(self.body, fg_color="#0b1610", border_color="#1e8449", border_width=1, corner_radius=14)
@@ -302,4 +318,4 @@ class App(ctk.CTk):
         self.promo_lbl = ctk.CTkLabel(p, text="Статус: ЗАБЛОКИРОВАНО", text_color="#a93226", font=ctk.CTkFont(family="Consolas", size=13, weight="bold"))
         self.promo_lbl.pack(anchor="w", padx=16, pady=10)
         self.cheat_box = ctk.CTkFrame(p, fg_color="#0a1a10", border_color="#2ecc71", border_width=1, corner_radius=10)
-        ctk.CTkLabel(self.cheat_box, text="🔥 МОДУЛИ STB COMBAT / VISUALS:\n• Aimbot / KillAura / AutoTotem\n• X-Ray (X) — руды сквозь блоки\n• ClickTP (R) — телепорт на блок\n• CustomHand — рука и предмет\n• CustomSword — 3D-меч STB\n• Effect / Trail / Triangle — визуал\n\nМеню в игре: ПРАВЫЙ SHIFT", text_color="#76ff03", justify="left", font=ctk.CTkFont(family="Consolas", size=11)).pack(padx=12, pady=10)
+        ctk.CTkLabel(self.cheat_box, text="🔥 МОДУЛИ STB COMBAT / VISUALS:\n• Aimbot / KillAura / AutoTotem\n• X-Ray (X) / ClickTP (R)\n• CustomHand / CustomSword\n• Effect / Trail / Triangle\n\nМеню в игре: ПРАВЫЙ SHIFT", text_color="#76ff03", justify="left", font=ctk.CTkFont(family="Consolas", size=11)).pack(padx=12, pady=10)
