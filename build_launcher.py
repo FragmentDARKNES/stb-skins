@@ -30,6 +30,19 @@ for i, l in enumerate(lines):
 if cut is not None:
     tail = textwrap.dedent("""\
         def find_java(self, real_ver):
+            import re
+            import subprocess as sp
+
+            need = 17
+            if str(real_ver).startswith(("1.21", "1.20.5", "1.20.6")):
+                need = 21
+            elif str(real_ver).startswith(("1.18", "1.19", "1.20")):
+                need = 17
+            else:
+                need = 8
+
+            cands = []
+
             try:
                 ver_json = Path(MC_DIR) / "versions" / real_ver / f"{real_ver}.json"
                 jvm_comp = None
@@ -37,9 +50,9 @@ if cut is not None:
                     data = json.loads(ver_json.read_text(encoding="utf-8"))
                     jvm_comp = data.get("javaVersion", {}).get("component")
                 if not jvm_comp:
-                    if str(real_ver).startswith(("1.21", "1.20.5", "1.20.6")):
+                    if need == 21:
                         jvm_comp = "java-runtime-delta"
-                    elif str(real_ver).startswith(("1.20", "1.19", "1.18")):
+                    elif need == 17:
                         jvm_comp = "java-runtime-gamma"
                     else:
                         jvm_comp = "jre-legacy"
@@ -47,14 +60,21 @@ if cut is not None:
                     minecraft_launcher_lib.runtime.install_jvm_runtime(jvm_comp, MC_DIR)
                     exe = minecraft_launcher_lib.runtime.get_executable_path(jvm_comp, MC_DIR)
                     if exe and Path(exe).exists():
-                        return str(exe)
+                        cands.append(str(exe))
             except Exception:
                 pass
+
+            jh = os.environ.get("JAVA_HOME")
+            if jh:
+                for n in ("javaw.exe", "java.exe"):
+                    p = Path(jh) / "bin" / n
+                    if p.exists():
+                        cands.append(str(p))
 
             for name in ("javaw", "java"):
                 exe = shutil.which(name)
                 if exe and Path(exe).exists():
-                    return exe
+                    cands.append(exe)
 
             roots = [
                 Path(MC_DIR) / "runtime",
@@ -64,15 +84,44 @@ if cut is not None:
                 Path("C:/Program Files/Zulu"),
                 Path("C:/Program Files/Amazon Corretto"),
                 Path("C:/Program Files/BellSoft"),
+                Path("C:/Program Files/Oracle"),
                 Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Eclipse Adoptium",
             ]
             for root in roots:
                 if root and root.exists():
                     for exe_name in ("javaw.exe", "java.exe"):
-                        found = list(root.rglob(exe_name))
-                        if found:
-                            return str(found[0])
-            return None
+                        for found in root.rglob(exe_name):
+                            cands.append(str(found))
+
+            seen = set()
+            uniq = []
+            for c in cands:
+                low = c.lower()
+                if low not in seen:
+                    seen.add(low)
+                    uniq.append(c)
+
+            def major_of(exe):
+                try:
+                    flags = 0x08000000 if os.name == "nt" else 0
+                    out = sp.check_output([exe, "-version"], stderr=sp.STDOUT, timeout=5, creationflags=flags)
+                    txt = out.decode("utf-8", "ignore")
+                    m = re.search(r'version "(\\d+)', txt)
+                    if m:
+                        return int(m.group(1))
+                except Exception:
+                    pass
+                low = exe.lower()
+                for v in ("21", "17", "8"):
+                    if f"-{v}" in low or f"jdk{v}" in low or f"jre{v}" in low or f"{v}." in low:
+                        return int(v)
+                return None
+
+            for exe in uniq:
+                if major_of(exe) == need:
+                    return exe
+
+            return uniq[0] if uniq else None
 
         def launch(self, ver=None, mode=None):
             nick = self.nick.get().strip() or "ol1ve_kill"
