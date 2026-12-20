@@ -9,6 +9,7 @@ on:
       - 'part3.py'
       - 'build_mods.py'
       - 'build_launcher.py'
+      - 'mod_src/**'
       - '.github/workflows/build.yml'
 
 concurrency:
@@ -48,7 +49,7 @@ jobs:
       - name: Build STB Client Mod (1.19.4)
         run: python build_mods.py
 
-      - name: Build Launcher EXE
+      - name: Build Launcher ZIP
         if: always()
         run: python build_launcher.py
 
@@ -58,26 +59,26 @@ jobs:
         run: |
           $tmp = "$env:TEMP\stb_save"
           New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-          if (Test-Path dist\SantaBarbara_STB.exe) { Copy-Item dist\SantaBarbara_STB.exe "$tmp\SantaBarbara_STB.exe" -Force }
+          if (Test-Path SantaBarbara_STB.zip) { Copy-Item SantaBarbara_STB.zip "$tmp\SantaBarbara_STB.zip" -Force }
           if (Test-Path stb-client-1.19.4.jar) { Copy-Item stb-client-1.19.4.jar $tmp -Force }
 
           git fetch origin main
           git reset --hard origin/main
           git clean -fd
 
-          if (Test-Path "$tmp\SantaBarbara_STB.exe") { Copy-Item "$tmp\SantaBarbara_STB.exe" . -Force }
+          if (Test-Path "$tmp\SantaBarbara_STB.zip") { Copy-Item "$tmp\SantaBarbara_STB.zip" . -Force }
           if (Test-Path "$tmp\stb-client-1.19.4.jar") { Copy-Item "$tmp\stb-client-1.19.4.jar" . -Force }
 
           git config user.name "github-actions"
           git config user.email "github-actions@github.com"
 
-          git add -f SantaBarbara_STB.exe
+          if (Test-Path SantaBarbara_STB.zip) { git add -f SantaBarbara_STB.zip }
           if (Test-Path stb-client-1.19.4.jar) { git add -f stb-client-1.19.4.jar }
 
           git status --short
           if (git diff --cached --quiet) {
             Write-Host "No staged changes"
           } else {
-            git commit -m "Build STB binaries [skip ci]"
+            git commit -m "Build STB zip + mod [skip ci]"
             git push origin main
           }
