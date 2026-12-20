@@ -1,7 +1,9 @@
+import os
 import shutil
 import subprocess
 import sys
 import textwrap
+import zipfile
 from pathlib import Path
 from PIL import Image
 
@@ -79,12 +81,12 @@ if cut is not None:
             client_name = self.cl_combo.get() if hasattr(self, "cl_combo") else "STB Client (меню Right Shift)"
             if not ver:
                 if cur == "clients":
-                    ver, mode = self.cl_ver.get(), "client"
+                    ver, mode = self.selected_version, "client"
                     client_name = self.cl_combo.get()
                 elif cur == "april":
                     ver, mode = APRIL[1], "april"
                 else:
-                    ver = self.rel_combo.get()
+                    ver = self.selected_version
                     mode = "client" if self.opt_var.get() else "normal"
                     client_name = "STB Client (меню Right Shift)" if self.cheat_unlocked else "Pojavly Optimize (Sodium + Lithium)"
             self.go_btn.configure(state="disabled")
@@ -203,7 +205,7 @@ else:
 
 res = subprocess.run([
     sys.executable, "-m", "PyInstaller",
-    "--noconfirm", "--clean", "--onefile", "--noconsole",
+    "--noconfirm", "--clean", "--onedir", "--noconsole",
     "--icon=icon.ico",
     "--add-data", "logo.png;.",
     "--add-data", "icon.ico;.",
@@ -217,3 +219,14 @@ res = subprocess.run([
 ])
 if res.returncode != 0:
     raise SystemExit("PyInstaller failed")
+
+dist_dir = Path("dist/SantaBarbara_STB")
+zip_path = Path("SantaBarbara_STB.zip")
+if zip_path.exists():
+    zip_path.unlink()
+with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+    for root_dir, dirs, files in os.walk(dist_dir):
+        for f in files:
+            p = Path(root_dir) / f
+            z.write(p, p.relative_to(dist_dir))
+print("[STB] Packed SantaBarbara_STB.zip")
