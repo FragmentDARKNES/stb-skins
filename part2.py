@@ -13,7 +13,7 @@ class App(ctk.CTk):
 
         self.bg_canvas = tk.Canvas(self, bg="#07140c", highlightthickness=0)
         self.bg_canvas.place(x=0, y=0, relwidth=1, relheight=1)
-        self.bg_canvas.lower()
+        tk.Misc.lower(self.bg_canvas)
 
         self.profile = self.load_profile()
         self.coins = int(self.profile.get("coins", 20000))
