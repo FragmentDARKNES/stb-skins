@@ -103,7 +103,7 @@
     def build_april(self):
         p = ctk.CTkFrame(self.body, fg_color="transparent")
         self.pages["april"] = p
-        sc = ctk.CTkScrollableFrame(p, fg_color="#08100a", border_color="#143d23", border_width=1)
+        sc = ctk.CTkScrollableFrame(p, fg_color="#08100a", border_color="#143d23", border_width=1, corner_radius=12)
         sc.pack(fill="both", expand=True)
         for v in APRIL:
             row = ctk.CTkFrame(sc, fg_color="#0c1810")
@@ -123,7 +123,7 @@
             self.update_launch_btn()
             if hasattr(self, "coins_lbl"):
                 self.coins_lbl.configure(text=f"💰 STB Coins: {self.coins}")
-            self.set_st("Промокод «чит» принят! +50000 coins и боевые модули.")
+            self.set_st("Промокод «чит» принят! +50000 coins.")
         else:
             self.promo_lbl.configure(text="Статус: ❌ Неверный код", text_color="#a93226")
 
@@ -147,21 +147,47 @@
 
     def get_vers(self):
         try:
-            rels = get_real_releases()
-            ordered = []
-            for pref in ("1.21.4", "1.19.4", "1.20.1", "1.21.1"):
-                if pref in rels:
-                    ordered.append(pref)
-            for r in rels:
-                if r not in ordered:
-                    ordered.append(r)
-            return ordered[:40]
+            data = minecraft_launcher_lib.utils.get_version_list()
+            rels = [v for v in data if v.get("type") == "release"]
+            rels.sort(key=lambda v: v.get("releaseTime", ""), reverse=True)
+            return [v["id"] for v in rels][:120]
         except Exception:
             return ["1.21.4", "1.19.4", "1.20.1"]
+
+    def ref_versions(self):
+        if not hasattr(self, "ver_scroll"):
+            return
+        for w in self.ver_scroll.winfo_children():
+            w.destroy()
+        for v in self.get_vers():
+            selected = (v == self.selected_version)
+            btn = ctk.CTkButton(
+                self.ver_scroll, text=v, anchor="w", height=30, corner_radius=8,
+                fg_color="#145a32" if selected else "#0c1810",
+                hover_color="#1e8449",
+                text_color="#76ff03" if selected else "#c8f5d4",
+                font=ctk.CTkFont(size=11, weight="bold"),
+                command=lambda x=v: self.select_version(x)
+            )
+            btn.pack(fill="x", padx=6, pady=2)
+            btn.bind("<Enter>", lambda e, b=btn: b.configure(font=ctk.CTkFont(size=14, weight="bold"), height=38))
+            btn.bind("<Leave>", lambda e, b=btn: b.configure(font=ctk.CTkFont(size=11, weight="bold"), height=30))
+
+    def select_version(self, v):
+        self.selected_version = v
+        if hasattr(self, "main_ver_lbl"):
+            self.main_ver_lbl.configure(text=f"Версия Minecraft: {v}")
+        if hasattr(self, "cl_ver_lbl"):
+            self.cl_ver_lbl.configure(text=f"Версия Minecraft: {v}")
+        if hasattr(self, "mod_ver_lbl"):
+            self.mod_ver_lbl.configure(text=f"Версия для модов: {v}")
+        self.ref_versions()
+        self.set_st(f"Выбрана версия: {v}")
 
     def go(self, key):
         titles = {
             "main": "ГЛАВНАЯ / 3D СКИН",
+            "versions": "ВЕРСИИ MINECRAFT",
             "clients": "КЛИЕНТЫ",
             "mods": "МОДЫ (MODRINTH)",
             "files": "ФАЙЛЫ",
@@ -178,6 +204,8 @@
             pg.pack(fill="both", expand=True) if k == key else pg.pack_forget()
         if key == "files":
             self.ref_files()
+        elif key == "versions":
+            self.ref_versions()
         elif key == "shop":
             self.ref_shop()
         elif key == "cosmetics":
@@ -274,7 +302,8 @@
         threading.Thread(target=worker, daemon=True).start()
 
     def search_mods(self):
-        q, ver = self.mq.get().strip(), self.mv.get()
+        q = self.mq.get().strip()
+        ver = self.selected_version
         if not q:
             return
         self.set_st(f"Ищу {q}...")
@@ -334,6 +363,28 @@
     def set_bar(self, v):
         self.after(0, lambda: self.bar.set(max(0.0, min(1.0, v))))
 
+    def draw_bg(self):
+        try:
+            c = self.bg_canvas
+            w = max(c.winfo_width(), 900)
+            h = max(c.winfo_height(), 650)
+            c.delete("all")
+            cols = 26
+            step = w / cols
+            t = self.phase * 0.6
+            for i in range(cols):
+                x = i * step + step / 2
+                speed = 18 + (i * 7) % 36
+                y0 = (t * speed + i * 41) % (h + 80) - 40
+                for k in range(7):
+                    yy = y0 + k * 14
+                    if 0 <= yy <= h:
+                        ch = random.choice("01#S:B")
+                        color = "#0a341b" if k > 0 else "#1e8449"
+                        c.create_text(x, yy, text=ch, fill=color, font=("Consolas", 9))
+        except Exception:
+            pass
+
     def anim(self):
         delay = 110
         try:
@@ -348,6 +399,7 @@
                     for i in range(28):
                         y = (self.phase * 18 + i * 15) % 34
                         self.top_cv.create_text(i * (tw / 28), y, text=random.choice("01STB#"), fill="#1e8449", font=("Consolas", 9))
+                self.draw_bg()
                 self.skin3d.render(self.sk_cv, self.anim_flags)
                 delay = 30 if self.skin3d.drag else 95
         except Exception:
@@ -372,144 +424,32 @@
                 else:
                     jvm_comp = "jre-legacy"
             if jvm_comp:
-                minecraft_launcher_lib.runtime.install_jvm_runtime(jvm_comp, MC_DIR)
-                exe = minecraft_launcher_lib.runtime.get_executable_path(jvm_comp, MC_DIR)
-                if exe and Path(exe).exists():
-                    return str(exe)
-        except Exception:
-            pass
+                    minecraft_launcher_lib.runtime.install_jvm_runtime(jvm_comp, MC_DIR)
+    exe = minecraft_launcher_lib.runtime.get_executable_path(jvm_comp, MC_DIR)
+    if exe and Path(exe).exists():
+        return str(exe)
+except Exception:
+    pass
 
-        for name in ("javaw", "java"):
-            exe = shutil.which(name)
-            if exe and Path(exe).exists():
-                return exe
+for name in ("javaw", "java"):
+    exe = shutil.which(name)
+    if exe and Path(exe).exists():
+        return exe
 
-        roots = [
-            Path(MC_DIR) / "runtime",
-            Path("C:/Program Files/Eclipse Adoptium"),
-            Path("C:/Program Files/Java"),
-            Path("C:/Program Files/Microsoft"),
-            Path("C:/Program Files/Zulu"),
-            Path("C:/Program Files/Amazon Corretto"),
-            Path("C:/Program Files/BellSoft"),
-            Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Eclipse Adoptium",
-        ]
-        for root in roots:
-            if root and root.exists():
-                for exe_name in ("javaw.exe", "java.exe"):
-                    found = list(root.rglob(exe_name))
-                    if found:
-                        return str(found[0])
-        return None
-
-    def launch(self, ver=None, mode=None):
-        nick = self.nick.get().strip() or "ol1ve_kill"
-        ram = int(self.ram_slider.get() or 4)
-        cur = next((k for k, p in self.pages.items() if p.winfo_ismapped()), "main")
-        client_name = self.cl_combo.get() if hasattr(self, "cl_combo") else "STB Client (меню Right Shift)"
-        if not ver:
-            if cur == "clients":
-                ver, mode = self.cl_ver.get(), "client"
-                client_name = self.cl_combo.get()
-            elif cur == "april":
-                ver, mode = APRIL[1], "april"
-            else:
-                ver = self.rel_combo.get()
-                mode = "client" if self.opt_var.get() else "normal"
-                client_name = "STB Client (меню Right Shift)" if self.cheat_unlocked else "Pojavly Optimize (Sodium + Lithium)"
-        self.go_btn.configure(state="disabled")
-        self.set_bar(0.1)
-        threading.Thread(target=self.worker_launch, args=(ver, mode, nick, ram, client_name), daemon=True).start()
-
-    def worker_launch(self, ver, mode, nick, ram, client_name):
-        try:
-            real_ver = ver if mode == "april" else resolve_real_version(ver)
-                        if not real_ver:
-                real_ver = "1.19.4"
-            self.set_st(f"Качаю Minecraft {real_ver}...")
-            self.set_bar(0.2)
-            minecraft_launcher_lib.install.install_minecraft_version(real_ver, MC_DIR)
-            lv = real_ver
-
-            if mode == "client":
-                self.set_st(f"Клиент: {client_name} — ставлю Fabric...")
-                self.set_bar(0.4)
-                fab_ver = None
-                try:
-                    fab_ver = minecraft_launcher_lib.fabric.install_fabric(real_ver, MC_DIR)
-                except Exception as fe:
-                    self.set_st(f"Fabric: {fe}")
-                if isinstance(fab_ver, str) and fab_ver.strip():
-                    lv = fab_ver
-                else:
-                    try:
-                        installed = minecraft_launcher_lib.utils.get_installed_versions(MC_DIR)
-                        cands = [v["id"] for v in installed if str(v.get("id", "")).startswith("fabric-loader") and real_ver in str(v.get("id", ""))]
-                        lv = cands[-1] if cands else real_ver
-                    except Exception:
-                        lv = real_ver
-
-                mdir = Path(MC_DIR) / "mods"
-                mdir.mkdir(exist_ok=True)
-
-                if "Pulse" in client_name:
-                    if not self.pulse_jar or not os.path.exists(self.pulse_jar):
-                        raise RuntimeError("Выбери JAR Pulse Visuals во вкладке КЛИЕНТЫ!")
-                    self.set_st("Копирую Pulse Visuals...")
-                    shutil.copy(self.pulse_jar, mdir / os.path.basename(self.pulse_jar))
-                elif "Meteor" in client_name:
-                    self.set_st("Качаю Meteor Client...")
-                    dl_meteor(mdir, self.set_st)
-                elif "Pojavly" in client_name:
-                    for m in OPT_MODS:
-                        self.set_st(f"Качаю {m}...")
-                        dl_mod(m, real_ver, mdir, self.set_st)
-                else:
-                    self.set_st("Качаю STB Client + оптимизацию...")
-                    install_stb_client(real_ver, mdir, self.set_st)
-                    for m in OPT_MODS:
-                        self.set_st(f"Качаю {m}...")
-                        dl_mod(m, real_ver, mdir, self.set_st)
-
-                try:
-                    dl_mod("fabric-api", real_ver, mdir)
-                except Exception:
-                    pass
-
-            if self.skin_on.get() and mode != "april":
-                self.set_st("Настраиваю скины (LocalSkin + GitHub)...")
-                self.set_bar(0.75)
-                install_skins(nick)
-
-            self.set_st("Проверяю Java...")
-            self.set_bar(0.82)
-            java_exe = self.find_java(real_ver)
-            if not java_exe or not Path(java_exe).exists():
-                raise RuntimeError("Java не найдена! Установи Java 17 (для 1.19.4) или Java 21 (для 1.21.x) с adoptium.net и перезапусти лаунчер.")
-
-            self.save_profile()
-            self.save_stb_config()
-
-            opt = minecraft_launcher_lib.utils.generate_test_options()
-            opt.update({
-                "username": nick,
-                "uuid": offline_uuid(nick),
-                "token": "0",
-                "executablePath": str(java_exe),
-                "jvmArguments": [f"-Xmx{ram}G", f"-Xms{max(1, ram//2)}G", "-XX:+UseG1GC", "-Dfile.encoding=UTF-8"]
-            })
-            self.set_st("Запускаю...")
-            self.set_bar(0.95)
-            cmd = minecraft_launcher_lib.command.get_minecraft_command(lv, MC_DIR, opt)
-            subprocess.Popen(cmd)
-            self.set_bar(1.0)
-            self.set_st("Игра запущена! Меню: Right Shift")
-            self.after(2000, self.destroy)
-        except Exception as e:
-            self.after(0, lambda: messagebox.showerror("Ошибка запуска", str(e)))
-            self.set_st(f"Ошибка: {e}")
-            self.set_bar(0)
-            self.after(0, lambda: self.go_btn.configure(state="normal"))
-
-if __name__ == "__main__":
-    App().mainloop()
+roots = [
+    Path(MC_DIR) / "runtime",
+    Path("C:/Program Files/Eclipse Adoptium"),
+    Path("C:/Program Files/Java"),
+    Path("C:/Program Files/Microsoft"),
+    Path("C:/Program Files/Zulu"),
+    Path("C:/Program Files/Amazon Corretto"),
+    Path("C:/Program Files/BellSoft"),
+    Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Eclipse Adoptium",
+]
+for root in roots:
+    if root and root.exists():
+        for exe_name in ("javaw.exe", "java.exe"):
+            found = list(root.rglob(exe_name))
+            if found:
+                return str(found[0])
+return None
