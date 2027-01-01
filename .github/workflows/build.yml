@@ -1,84 +1,45 @@
-name: Build STB Launcher + Client Mod
+name: Build Astral-l
 
 on:
   workflow_dispatch:
   push:
-    paths:
-      - 'part1.py'
-      - 'part2.py'
-      - 'part3.py'
-      - 'build_mods.py'
-      - 'build_launcher.py'
-      - 'mod_src/**'
-      - '.github/workflows/build.yml'
+    paths: ['part1.py','part2.py','part3.py','part4.py','part5.py','part6.py','build_mods.py','build_launcher.py','build_installer.py','installer.py','mod_src/**','.github/workflows/build.yml']
 
-concurrency:
-  group: stb-build
-  cancel-in-progress: true
-
-permissions:
-  contents: write
+concurrency: { group: astral-build, cancel-in-progress: true }
+permissions: { contents: write }
 
 jobs:
-  build-all:
+  build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Setup Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install Python deps
-        run: |
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: |
           python -m pip install --upgrade pip
           pip install customtkinter minecraft-launcher-lib Pillow requests darkdetect packaging pyinstaller
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
-        with:
-          gradle-version: '8.1.1'
-
-      - name: Build STB Client Mod (1.19.4)
+      - uses: gradle/actions/setup-gradle@v3
+        with: { gradle-version: '8.1.1' }
+      - name: Build Mod
         run: python build_mods.py
-
       - name: Build Launcher ZIP
-        if: always()
         run: python build_launcher.py
-
-      - name: Save all binaries
-        if: always()
+      - name: Build Installer EXE
+        run: python build_installer.py
+      - name: Save binaries
         shell: pwsh
         run: |
-          $tmp = "$env:TEMP\stb_save"
-          New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-          if (Test-Path SantaBarbara_STB.zip) { Copy-Item SantaBarbara_STB.zip "$tmp\SantaBarbara_STB.zip" -Force }
-          if (Test-Path stb-client-1.19.4.jar) { Copy-Item stb-client-1.19.4.jar $tmp -Force }
-
-          git fetch origin main
-          git reset --hard origin/main
-          git clean -fd
-
-          if (Test-Path "$tmp\SantaBarbara_STB.zip") { Copy-Item "$tmp\SantaBarbara_STB.zip" . -Force }
-          if (Test-Path "$tmp\stb-client-1.19.4.jar") { Copy-Item "$tmp\stb-client-1.19.4.jar" . -Force }
-
-          git config user.name "github-actions"
-          git config user.email "github-actions@github.com"
-
-          if (Test-Path SantaBarbara_STB.zip) { git add -f SantaBarbara_STB.zip }
-          if (Test-Path stb-client-1.19.4.jar) { git add -f stb-client-1.19.4.jar }
-
-          git status --short
-          if (git diff --cached --quiet) {
-            Write-Host "No staged changes"
-          } else {
-            git commit -m "Build STB zip + mod [skip ci]"
-            git push origin main
-          }
+          $tmp="$env:TEMP\astral"; New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+          if (Test-Path Astral-l.zip) { Copy-Item Astral-l.zip $tmp -Force }
+          if (Test-Path dist\Astral-l-Setup.exe) { Copy-Item dist\Astral-l-Setup.exe $tmp -Force }
+          if (Test-Path astral-client-1.19.4.jar) { Copy-Item astral-client-1.19.4.jar $tmp -Force }
+          git fetch origin main; git reset --hard origin/main; git clean -fd
+          if (Test-Path "$tmp\Astral-l.zip") { Copy-Item "$tmp\Astral-l.zip" . -Force }
+          if (Test-Path "$tmp\Astral-l-Setup.exe") { Copy-Item "$tmp\Astral-l-Setup.exe" . -Force }
+          if (Test-Path "$tmp\astral-client-1.19.4.jar") { Copy-Item "$tmp\astral-client-1.19.4.jar" . -Force }
+          git config user.name "github-actions"; git config user.email "github-actions@github.com"
+          git add -f Astral-l.zip Astral-l-Setup.exe astral-client-1.19.4.jar 2>$null
+          git commit -m "Build Astral-l [skip ci]" || echo "No changes"
+          git push origin main
